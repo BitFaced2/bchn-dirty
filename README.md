@@ -33,7 +33,7 @@ sha256sum <file>
 Only files under `src/qt/` (plus one `depends/` build fix) — no changes to consensus, wallet, mempool, RPC, P2P, or any code that touches money or the chain.
 
 - Global QSS theme: near-black background, green primary (`#0AC18E`), purple accent (`#9D4EDD`)
-- Bundled fonts (Rajdhani / JetBrains Mono / Orbitron) so no system install needed
+- Bundled fonts (Inter / Rajdhani / JetBrains Mono) so no system install needed; Orbitron is used when it is installed on the system
 - Overview page rebuilt as a single dashboard: Balances + Node cockpit on top, Send + Receive side-by-side, full transaction history below
 - Frameless custom title bar
 - Cockpit block-count widget with a huge Orbitron block number

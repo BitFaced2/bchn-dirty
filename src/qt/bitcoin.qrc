@@ -107,10 +107,6 @@
         <file alias="jbmono-regular">res/fonts/JetBrainsMono-Regular.ttf</file>
         <file alias="jbmono-medium">res/fonts/JetBrainsMono-Medium.ttf</file>
         <file alias="jbmono-bold">res/fonts/JetBrainsMono-Bold.ttf</file>
-        <file alias="orbitron-regular">res/fonts/Orbitron-Regular.ttf</file>
-        <file alias="orbitron-medium">res/fonts/Orbitron-Medium.ttf</file>
-        <file alias="orbitron-semibold">res/fonts/Orbitron-SemiBold.ttf</file>
-        <file alias="orbitron-bold">res/fonts/Orbitron-Bold.ttf</file>
         <file alias="rajdhani-regular">res/fonts/Rajdhani-Regular.ttf</file>
         <file alias="rajdhani-medium">res/fonts/Rajdhani-Medium.ttf</file>
         <file alias="rajdhani-semibold">res/fonts/Rajdhani-SemiBold.ttf</file>
