@@ -725,7 +725,19 @@ void BitcoinGUI::createMenuBar() {
     // MINE (BCHN Dirty): Pickaxe Miner by CyberAshven against this node. The
     // toolbar's MINE button shows only with two wallets loaded, as QUBES
     // does, so the Window menu always has it too.
-    m_pickaxe = new PickaxeLauncher(this);
+    PickaxeLauncher::WalletName walletName;
+#ifdef ENABLE_WALLET
+    // The wallet shown when MINE is clicked offers Pickaxe its payout.
+    walletName = [this]() -> std::optional<QString> {
+        WalletModel *model =
+            walletFrame ? walletFrame->currentWalletModel() : nullptr;
+        if (!model) {
+            return std::nullopt;
+        }
+        return model->getWalletName();
+    };
+#endif
+    m_pickaxe = new PickaxeLauncher(this, m_node, std::move(walletName));
     window_menu->addSeparator();
     QAction *mine_action = window_menu->addAction(tr("&Mine with Pickaxe..."));
     mine_action->setStatusTip(

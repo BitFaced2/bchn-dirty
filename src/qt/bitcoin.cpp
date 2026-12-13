@@ -687,6 +687,18 @@ int GuiMain(int argc, char *argv[]) {
                               QObject::tr("Error: %1").arg(e.what()));
         return EXIT_FAILURE;
     }
+#if ENABLE_ZMQ
+    // BCHN Dirty: new blocks over ZMQ by default, on loopback only, so the
+    // Pickaxe that MINE starts hands each block to its miners at once instead
+    // of asking this node's tip every 250 ms. Mainnet uses the usual 28332;
+    // Chipnet gets 48336 so both networks can run side by side. Soft-set only:
+    // bitcoin.conf and the command line win.
+    if (Params().NetworkIDString() == CBaseChainParams::MAIN) {
+        gArgs.SoftSetArg("-zmqpubhashblock", "tcp://127.0.0.1:28332");
+    } else if (Params().NetworkIDString() == CBaseChainParams::CHIPNET) {
+        gArgs.SoftSetArg("-zmqpubhashblock", "tcp://127.0.0.1:48336");
+    }
+#endif
 #ifdef ENABLE_WALLET
     // Parse URIs on command line -- this can affect Params()
     PaymentServer::ipcParseCommandLine(*node, argc, argv);

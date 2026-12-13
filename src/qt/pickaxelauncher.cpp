@@ -3,8 +3,14 @@
 
 #include <qt/pickaxelauncher.h>
 
+#include <cashaddrenc.h>
+#include <chainparams.h>
+#include <config.h>
 #include <fs.h>
+#include <interfaces/node.h>
+#include <key_io.h>
 #include <qt/guiutil.h>
+#include <univalue.h>
 #include <util/system.h>
 
 #include <QDir>
@@ -20,6 +26,8 @@
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QProgressDialog>
+#include <QPushButton>
+#include <QSettings>
 #include <QStringList>
 #include <QUrl>
 #include <QWidget>
@@ -91,6 +99,36 @@ QString ExecutableName() {
 #endif
 }
 
+// The network Pickaxe calls this node's, or empty: Pickaxe mines on mainnet
+// and Chipnet only.
+QString PickaxeNetwork() {
+    const std::string &id = Params().NetworkIDString();
+    if (id == CBaseChainParams::MAIN) {
+        return QStringLiteral("mainnet");
+    }
+    if (id == CBaseChainParams::CHIPNET) {
+        return QStringLiteral("chipnet");
+    }
+    return QString();
+}
+
+// Where Pickaxe reaches a ZMQ address this node binds: an address that
+// binds every interface is reached on loopback.
+QString ZmqForPickaxe(const QString &address) {
+    for (const char *any : {"tcp://*:", "tcp://0.0.0.0:", "tcp://[::]:"}) {
+        const QString prefix = QString::fromLatin1(any);
+        if (address.startsWith(prefix)) {
+            return QStringLiteral("tcp://127.0.0.1:") + address.mid(prefix.size());
+        }
+    }
+    return address;
+}
+
+// Where the choice of payout is kept. QSettings are per network here.
+const char *const PAYOUT_KEY = "pickaxe/payout";
+// Kept as the choice when the miner types an address in Pickaxe.
+const char *const PAYOUT_OWN = "own";
+
 bool IsSha256Hex(const QByteArray &hex) {
     if (hex.size() != 64) {
         return false;
@@ -105,8 +143,10 @@ bool IsSha256Hex(const QByteArray &hex) {
 
 } // namespace
 
-PickaxeLauncher::PickaxeLauncher(QWidget *parent)
-    : QObject(parent), m_parent(parent),
+PickaxeLauncher::PickaxeLauncher(QWidget *parent, interfaces::Node &node,
+                                 WalletName walletName)
+    : QObject(parent), m_parent(parent), m_node(node),
+      m_walletName(std::move(walletName)),
       m_network(new QNetworkAccessManager(this)) {}
 
 QString PickaxeLauncher::installDir() const {
@@ -125,6 +165,21 @@ void PickaxeLauncher::start() {
         if (m_progress) {
             m_progress->raise();
         }
+        return;
+    }
+    if (PickaxeNetwork().isEmpty()) {
+        QMessageBox::information(
+            m_parent, tr("MINE"),
+            tr("Pickaxe mines on mainnet and Chipnet. This node runs %1.")
+                .arg(QString::fromStdString(Params().NetworkIDString())));
+        return;
+    }
+    if (!gArgs.GetBoolArg("-server", false)) {
+        QMessageBox::information(
+            m_parent, tr("MINE"),
+            tr("Pickaxe mines through this node's RPC server, which is off. "
+               "Remove server=0 from bitcoin.conf (or the command line) and "
+               "restart the node."));
         return;
     }
     const QString executable = installedExecutable();
@@ -152,8 +207,9 @@ void PickaxeLauncher::start() {
     box.setTextFormat(Qt::RichText);
     box.setText(
         tr("<p>MINE starts <b>Pickaxe Miner by CyberAshven</b> "
-           "(<a href=\"%1\">%1</a>), a separate program that mines with this "
-           "computer's GPUs against this node.</p>"
+           "(<a href=\"%1\">%1</a>), a separate program that mines on this "
+           "node: BCH with ASICs on your network over Stratum V2 or V1, solo "
+           "or with P2Pool v2, or CashTokens with this computer's GPUs.</p>"
            "<p>It is not installed yet. Download its latest release from "
            "GitHub into %2? The download is checked against the release's "
            "SHA-256 checksums before anything is unpacked, and Pickaxe keeps "
@@ -456,8 +512,13 @@ void PickaxeLauncher::unpack() {
 }
 
 void PickaxeLauncher::launch(const QString &executable) {
+    QStringList args;
+    if (!arguments(args)) {
+        return;
+    }
     QProcess process;
     process.setProgram(executable);
+    process.setArguments(args);
     process.setWorkingDirectory(QFileInfo(executable).absolutePath());
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     // Pickaxe finds a node at 127.0.0.1:8332 (or 48332 on chipnet) and reads
@@ -469,7 +530,10 @@ void PickaxeLauncher::launch(const QString &executable) {
         env.insert(QStringLiteral("PICKAXE_NODE_RPC_COOKIE"),
                    GUIUtil::boostPathToQString(cookie));
     }
-    if (*HOST_ADDRESS != '\0') {
+    // Pickaxe checks the host address against the session's network and
+    // refuses to start on a mismatch, so a mainnet host fee stays on mainnet.
+    if (*HOST_ADDRESS != '\0' &&
+        Params().NetworkIDString() == CBaseChainParams::MAIN) {
         env.insert(QStringLiteral("PICKAXE_HOST_ADDRESS"),
                    QString::fromLatin1(HOST_ADDRESS));
         env.insert(QStringLiteral("PICKAXE_HOST_FEE"),
@@ -480,6 +544,135 @@ void PickaxeLauncher::launch(const QString &executable) {
         QMessageBox::warning(m_parent, tr("MINE"),
                              tr("Could not start %1.").arg(executable));
     }
+}
+
+// pickaxe-gui gui --start: every mode on this node. The node and the job
+// source win over a saved profile's; the payout fills a first profile only
+// (Pickaxe's docs/node-requirements.md, "Started by a node").
+bool PickaxeLauncher::arguments(QStringList &out) {
+    QString payout;
+    if (!payoutAddress(payout)) {
+        return false;
+    }
+    const int port = gArgs.GetArg("-rpcport", BaseParams().RPCPort());
+    out = QStringList{QStringLiteral("gui"),
+                      QStringLiteral("--start"),
+                      QStringLiteral("--network"),
+                      PickaxeNetwork(),
+                      QStringLiteral("--node-rpc"),
+                      QStringLiteral("http://127.0.0.1:%1").arg(port),
+                      QStringLiteral("--node-zmq"),
+                      blockNotices(),
+                      QStringLiteral("--source"),
+                      QStringLiteral("node")};
+    if (!payout.isEmpty()) {
+        out << QStringLiteral("--address") << payout;
+    }
+    return true;
+}
+
+// This node's ZMQ new-block notices as they run (not as configured: a port
+// that did not bind is not listed), or "off" so that Pickaxe never listens to
+// another node's notices.
+QString PickaxeLauncher::blockNotices() {
+    try {
+        const UniValue notifiers =
+            m_node.executeRpc(::GetMutableConfig(), "getzmqnotifications",
+                              UniValue(UniValue::Array()), "");
+        for (const UniValue &notifier : notifiers.get_array()) {
+            if (notifier["type"].get_str() == "pubhashblock") {
+                return ZmqForPickaxe(
+                    QString::fromStdString(notifier["address"].get_str()));
+            }
+        }
+    } catch (const UniValue &) {
+        // Built without ZMQ: the call does not exist.
+    } catch (const std::exception &) {
+    }
+    return QStringLiteral("off");
+}
+
+// The payout for Pickaxe's first profile: a new address of the open wallet,
+// or nothing when the miner types one in Pickaxe. Asked once per network and
+// kept; false when the miner cancels MINE.
+bool PickaxeLauncher::payoutAddress(QString &out) {
+    QSettings settings;
+    const QString saved =
+        settings.value(QString::fromLatin1(PAYOUT_KEY)).toString();
+    if (saved == QLatin1String(PAYOUT_OWN)) {
+        return true;
+    }
+    if (!saved.isEmpty() &&
+        IsValidDestinationString(saved.toStdString(), Params())) {
+        out = saved;
+        return true;
+    }
+    const std::optional<QString> wallet =
+        m_walletName ? m_walletName() : std::nullopt;
+    if (!wallet) {
+        // No wallet open: Pickaxe's setup asks for the address.
+        return true;
+    }
+    const QString name =
+        wallet->isEmpty() ? tr("the default wallet") : tr("wallet \"%1\"").arg(*wallet);
+    QMessageBox box(m_parent);
+    box.setWindowTitle(tr("MINE"));
+    box.setIcon(QMessageBox::Question);
+    box.setText(tr("Where should Pickaxe pay what it mines?"));
+    box.setInformativeText(
+        tr("A new address of %1, labelled \"Pickaxe mining\", or an address "
+           "you type in Pickaxe's setup. You can change it in Pickaxe at any "
+           "time.")
+            .arg(name));
+    QPushButton *fromWallet =
+        box.addButton(tr("New address of %1").arg(name), QMessageBox::AcceptRole);
+    QPushButton *own =
+        box.addButton(tr("I will type my own"), QMessageBox::ActionRole);
+    box.addButton(QMessageBox::Cancel);
+    box.setDefaultButton(fromWallet);
+    box.exec();
+    if (box.clickedButton() == own) {
+        settings.setValue(QString::fromLatin1(PAYOUT_KEY),
+                          QString::fromLatin1(PAYOUT_OWN));
+        return true;
+    }
+    if (box.clickedButton() != fromWallet) {
+        return false;
+    }
+    try {
+        UniValue::Array params;
+        params.emplace_back("Pickaxe mining");
+        const std::string uri =
+            "/wallet/" + QUrl::toPercentEncoding(*wallet).toStdString();
+        const std::string address =
+            m_node
+                .executeRpc(::GetMutableConfig(), "getnewaddress",
+                            UniValue(std::move(params)), uri)
+                .get_str();
+        // Pickaxe takes CashAddr; the node may hand out legacy addresses.
+        const CTxDestination dest = DecodeDestination(address, Params());
+        if (!IsValidDestination(dest)) {
+            throw std::runtime_error("the wallet gave no valid address");
+        }
+        out = QString::fromStdString(EncodeCashAddr(dest, Params()));
+    } catch (const UniValue &error) {
+        QMessageBox::warning(
+            m_parent, tr("MINE"),
+            tr("Could not get an address from %1: %2. Pickaxe will ask for one.")
+                .arg(name, QString::fromStdString(
+                               error["message"].isStr()
+                                   ? error["message"].get_str()
+                                   : UniValue::stringify(error))));
+        return true;
+    } catch (const std::exception &error) {
+        QMessageBox::warning(
+            m_parent, tr("MINE"),
+            tr("Could not get an address from %1: %2. Pickaxe will ask for one.")
+                .arg(name, QString::fromStdString(error.what())));
+        return true;
+    }
+    settings.setValue(QString::fromLatin1(PAYOUT_KEY), out);
+    return true;
 }
 
 void PickaxeLauncher::fail(const QString &message) {
