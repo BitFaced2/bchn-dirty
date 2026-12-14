@@ -141,6 +141,71 @@ bool IsSha256Hex(const QByteArray &hex) {
     return true;
 }
 
+bool IsSafeTag(const QString &tag) {
+    const QLatin1String prefix("pickaxe-miner-v");
+    if (!tag.startsWith(prefix) || tag.contains(QLatin1String(".."))) {
+        return false;
+    }
+    const QString suffix = tag.mid(prefix.size());
+    if (suffix.isEmpty()) {
+        return false;
+    }
+    for (const QChar ch : suffix) {
+        const ushort u = ch.unicode();
+        if (!((u >= '0' && u <= '9') || (u >= 'a' && u <= 'z') ||
+              (u >= 'A' && u <= 'Z') || u == '.' || u == '-' || u == '_')) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Finds ExecutableName() under root, skipping hidden/internal dot folders
+// such as Pickaxe's .pickaxe-old-<time> swap backups (which Windows does
+// not mark with FILE_ATTRIBUTE_HIDDEN). Picks the shallowest match.
+QString FindExecutable(const QString &root) {
+    const QDir rootDir(root);
+    QString best;
+    int bestDepth = -1;
+    QDirIterator it(root, {ExecutableName()}, QDir::Files,
+                    QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        const QString path = it.next();
+        const QString rel = rootDir.relativeFilePath(path);
+        const QStringList parts = rel.split(QLatin1Char('/'));
+        bool dotComponent = false;
+        for (const QString &part : parts) {
+            if (part.startsWith(QLatin1Char('.'))) {
+                dotComponent = true;
+                break;
+            }
+        }
+        if (dotComponent) {
+            continue;
+        }
+        const int depth = parts.size();
+        if (best.isEmpty() || depth < bestDepth ||
+            (depth == bestDepth && rel < rootDir.relativeFilePath(best))) {
+            best = path;
+            bestDepth = depth;
+        }
+    }
+    return best;
+}
+
+QString TarProgram() {
+#if defined(Q_OS_WIN)
+    const QString root =
+        qEnvironmentVariable("SystemRoot", QStringLiteral("C:/Windows"));
+    const QString systemTar =
+        QDir(root).filePath(QStringLiteral("System32/tar.exe"));
+    if (QFileInfo::exists(systemTar)) {
+        return systemTar;
+    }
+#endif
+    return QStringLiteral("tar");
+}
+
 } // namespace
 
 PickaxeLauncher::PickaxeLauncher(QWidget *parent, interfaces::Node &node,
@@ -155,9 +220,7 @@ QString PickaxeLauncher::installDir() const {
 
 QString PickaxeLauncher::installedExecutable() const {
     const QString app = QDir(installDir()).filePath(QStringLiteral("app"));
-    QDirIterator it(app, {ExecutableName()}, QDir::Files,
-                    QDirIterator::Subdirectories);
-    return it.hasNext() ? it.next() : QString();
+    return FindExecutable(app);
 }
 
 void PickaxeLauncher::start() {
@@ -303,7 +366,7 @@ void PickaxeLauncher::fetchRelease() {
         const QJsonObject release =
             QJsonDocument::fromJson(reply->readAll()).object();
         m_tag = release.value(QStringLiteral("tag_name")).toString();
-        if (!m_tag.startsWith(QLatin1String("pickaxe-miner-v"))) {
+        if (!IsSafeTag(m_tag)) {
             return fail(tr("The latest Pickaxe release has an unexpected tag."));
         }
         // The archive name carries the version, so the checksum line for it
@@ -458,7 +521,7 @@ void PickaxeLauncher::unpack() {
     // the .tar.gz and the .zip archives. It refuses absolute paths and ".."
     // in member names by default.
     auto *tar = new QProcess(this);
-    tar->setProgram(QStringLiteral("tar"));
+    tar->setProgram(TarProgram());
     tar->setArguments({QStringLiteral("-xf"), archive, QStringLiteral("-C"),
                        staging});
     connect(m_progress, &QProgressDialog::canceled, tar, &QProcess::kill);
@@ -489,9 +552,7 @@ void PickaxeLauncher::unpack() {
                                              tar->readAllStandardError())
                                              .trimmed()));
                 }
-                QDirIterator found(staging, {ExecutableName()}, QDir::Files,
-                                   QDirIterator::Subdirectories);
-                if (!found.hasNext()) {
+                if (FindExecutable(staging).isEmpty()) {
                     QDir(staging).removeRecursively();
                     return fail(tr("%1 has no %2.").arg(m_assetName, ExecutableName()));
                 }
@@ -525,7 +586,8 @@ void PickaxeLauncher::launch(const QString &executable) {
     // Pickaxe finds a node at 127.0.0.1:8332 (or 48332 on chipnet) and reads
     // BCHN's cookie from BCHN's default folder; this names the cookie of this
     // node's own data folder, wherever it is.
-    const fs::path cookie = GetDataDir(true) / ".cookie";
+    const fs::path cookie = AbsPathForConfigVal(
+        fs::path(gArgs.GetArg("-rpccookiefile", ".cookie")));
     if (!env.contains(QStringLiteral("PICKAXE_NODE_RPC_COOKIE")) &&
         fs::exists(cookie)) {
         env.insert(QStringLiteral("PICKAXE_NODE_RPC_COOKIE"),
