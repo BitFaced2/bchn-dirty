@@ -208,8 +208,9 @@ void PickaxeLauncher::start() {
     box.setText(
         tr("<p>MINE starts <b>Pickaxe Miner by CyberAshven</b> "
            "(<a href=\"%1\">%1</a>), a separate program that mines on this "
-           "node: BCH with ASICs on your network over Stratum V2 or V1, solo "
-           "or with P2Pool v2, or CashTokens with this computer's GPUs.</p>"
+           "node: BCH with ASICs on your network over Stratum V2 "
+           "(translating SV1 miners to SV2), solo or with P2Pool v2, or "
+           "CashTokens with this computer's GPUs.</p>"
            "<p>It is not installed yet. Download its latest release from "
            "GitHub into %2? The download is checked against the release's "
            "SHA-256 checksums before anything is unpacked, and Pickaxe keeps "
