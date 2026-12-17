@@ -96,6 +96,7 @@ add_library(bitcoin-qt-base
 	optionsdialog.cpp
 	optionsmodel.cpp
 	peertablemodel.cpp
+	pickaxelauncher.cpp
 	platformstyle.cpp
 	qvalidatedlineedit.cpp
 	qvaluecombobox.cpp

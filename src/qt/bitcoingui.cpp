@@ -27,6 +27,7 @@
 #include <qt/openuridialog.h>
 #include <qt/optionsdialog.h>
 #include <qt/optionsmodel.h>
+#include <qt/pickaxelauncher.h>
 #include <qt/platformstyle.h>
 #include <qt/rpcconsole.h>
 #include <qt/titlebar.h>
@@ -721,6 +722,30 @@ void BitcoinGUI::createMenuBar() {
         m_node_actions.append(tab_action);
     }
 
+    // MINE (BCHN Dirty): Pickaxe Miner by CyberAshven against this node. The
+    // toolbar's MINE button shows only with two wallets loaded, as QUBES
+    // does, so the Window menu always has it too.
+    PickaxeLauncher::WalletName walletName;
+#ifdef ENABLE_WALLET
+    // The wallet shown when MINE is clicked offers Pickaxe its payout.
+    walletName = [this]() -> std::optional<QString> {
+        WalletModel *model =
+            walletFrame ? walletFrame->currentWalletModel() : nullptr;
+        if (!model) {
+            return std::nullopt;
+        }
+        return model->getWalletName();
+    };
+#endif
+    m_pickaxe = new PickaxeLauncher(this, m_node, std::move(walletName));
+    window_menu->addSeparator();
+    QAction *mine_action = window_menu->addAction(tr("&Mine with Pickaxe..."));
+    mine_action->setStatusTip(
+        tr("Mine against this node with Pickaxe Miner by CyberAshven"));
+    mine_action->setToolTip(mine_action->statusTip());
+    connect(mine_action, &QAction::triggered, m_pickaxe,
+            &PickaxeLauncher::start);
+
     QMenu *help = appMenuBar->addMenu(tr("&Help"));
     help->addAction(showHelpMessageAction);
     help->addSeparator();
@@ -807,6 +832,23 @@ void BitcoinGUI::createToolBars() {
             decide->start(900);
         });
         toolbar->addWidget(qubesBtn);
+
+        // MINE (BCHN Dirty): starts Pickaxe Miner by CyberAshven against this
+        // node, installing it first if needed (qt/pickaxelauncher.cpp).
+        auto *mineBtn = new QPushButton(QStringLiteral("MINE"));
+        mineBtn->setFont(qubesBtn->font());
+        mineBtn->setCursor(Qt::PointingHandCursor);
+        mineBtn->setToolTip(
+            tr("Mine against this node with Pickaxe Miner by CyberAshven"));
+        mineBtn->setStyleSheet(QStringLiteral(
+            "QPushButton { color: #0AC18E; background: transparent; "
+            "border: 1px solid #0AC18E; border-radius: 8px; "
+            "padding: 5px 16px; margin-left: 8px; }"
+            "QPushButton:hover { background: rgba(10,193,142,0.16); }"
+            "QPushButton:pressed { background: rgba(10,193,142,0.32); }"));
+        connect(mineBtn, &QPushButton::clicked, m_pickaxe,
+                &PickaxeLauncher::start);
+        toolbar->addWidget(mineBtn);
 
         QWidget *spacer = new QWidget();
         spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);

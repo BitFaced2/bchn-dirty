@@ -135,6 +135,8 @@ private:
     QMenuBar *appMenuBar = nullptr;
     QToolBar *appToolBar = nullptr;
     class CustomTitleBar *m_titleBar = nullptr;
+    /** Starts Pickaxe for the MINE button and the Window menu. */
+    class PickaxeLauncher *m_pickaxe = nullptr;
     QFrame *m_frameBlocks = nullptr;
     bool m_networkStatusInstalled = false;
     // Full-screen block-count viewer: double-click the cockpit panel to
