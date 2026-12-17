@@ -49,9 +49,30 @@ class NonStandardPolicyTest(BitcoinTestFramework):
             ['-dustrelayfee=0'],
             "Error: Invalid amount for -dustrelayfee=<amount>: '0'")
 
+    def test_range_edges_and_overrides(self):
+        self.log.info("Accepted range edges")
+        node = self.nodes[1]
+        for size in (100000, 100001, 999999, 1000000):
+            self.start_node(1, ['-maxstandardtxsize={}'.format(size)])
+            assert_equal(node.getmempoolinfo()['maxstandardtxsize'], size)
+            self.stop_node(1)
+
+        self.log.info("Other options still override the policy defaults")
+        self.start_node(1, ['-permitbaremultisig=0', '-datacarriersize=80',
+                            '-dustrelayfee=0.00002'])
+        info = node.getmempoolinfo()
+        assert_equal(info['permitbaremultisig'], False)
+        assert_equal(info['maxdatacarriersize'], 80)
+        assert_equal(info['dustrelayfee'], Decimal('0.00002'))
+        self.stop_node(1)
+
+        # Restore the normal arguments for later cases
+        self.start_node(1)
+
     def run_test(self):
         self.test_defaults_and_args()
         self.test_init_errors()
+        self.test_range_edges_and_overrides()
         # Part B (relay behaviour of the policy) is added by a later change.
 
 

@@ -1084,8 +1084,10 @@ void SetupServerArgs() {
                            StandardPolicy::BchnDefaults().max_tx_size),
                  ArgsManager::ALLOW_ANY, OptionsCategory::NODE_RELAY);
     gArgs.AddArg("-permitnonstdscripts",
-                 "Relay and mine transactions whose output scripts or spent outputs are not of a standard type "
-                 "(default: 1, 0 on regtest)",
+                 strprintf("Relay and mine transactions whose output scripts or spent outputs are not of a standard type "
+                           "(default: %d, %d on regtest)",
+                           StandardPolicy::NonStandardFriendly().permit_nonstd_scripts,
+                           StandardPolicy::BchnDefaults().permit_nonstd_scripts),
                  ArgsManager::ALLOW_ANY, OptionsCategory::NODE_RELAY);
 
     gArgs.AddArg("-bytespersigcheck=<n>",
