@@ -1076,7 +1076,17 @@ void SetupServerArgs() {
                   "output such that it will cost about 1/3 of its value in "
                   "fees at this fee rate to spend it. (default: %s)",
                   CURRENCY_UNIT, FormatMoney(DUST_RELAY_TX_FEE)),
-        ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::NODE_RELAY);
+        ArgsManager::ALLOW_ANY, OptionsCategory::NODE_RELAY);
+    gArgs.AddArg("-maxstandardtxsize=<n>",
+                 strprintf("Largest transaction in bytes this node relays and mines (%u to %u, default: %u, %u on regtest)",
+                           MIN_STANDARD_TX_SIZE_SETTING, MAX_STANDARD_TX_SIZE_SETTING,
+                           StandardPolicy::NonStandardFriendly().max_tx_size,
+                           StandardPolicy::BchnDefaults().max_tx_size),
+                 ArgsManager::ALLOW_ANY, OptionsCategory::NODE_RELAY);
+    gArgs.AddArg("-permitnonstdscripts",
+                 "Relay and mine transactions whose output scripts or spent outputs are not of a standard type "
+                 "(default: 1, 0 on regtest)",
+                 ArgsManager::ALLOW_ANY, OptionsCategory::NODE_RELAY);
 
     gArgs.AddArg("-bytespersigcheck=<n>",
                  strprintf("Equivalent bytes per sigcheck in transactions for "
@@ -1091,11 +1101,11 @@ void SetupServerArgs() {
                  strprintf("Maximum total size of OP_RETURN output scripts in a single transaction "
                            "we relay and mine (in bytes, 0 to reject all OP_RETURN transactions, default: %u)",
                            MAX_OP_RETURN_RELAY),
-                 ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::NODE_RELAY);
+                 ArgsManager::ALLOW_ANY, OptionsCategory::NODE_RELAY);
     gArgs.AddArg("-permitbaremultisig",
                  strprintf("Relay non-P2SH multisig (default: %d)",
                            DEFAULT_PERMIT_BAREMULTISIG),
-                 ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::NODE_RELAY);
+                 ArgsManager::ALLOW_ANY, OptionsCategory::NODE_RELAY);
     gArgs.AddArg(
         "-minrelaytxfee=<amt>",
         strprintf("Fees (in %s/kB) smaller than this are rejected for "
@@ -1942,8 +1952,8 @@ bool AppInitParameterInteraction(Config &config) {
         }
     }
 
-    // The standardness policy starts from what is set now and is stored once all options are parsed.
-    StandardPolicy standard_policy = GetStandardPolicy();
+    // The standardness policy starts from the network default and is stored once all options are parsed.
+    StandardPolicy standard_policy = DefaultStandardPolicy(chainparams);
 
     // Feerate used to define dust.  Shouldn't be changed lightly as old
     // implementations may inadvertently create non-standard transactions.
@@ -1979,8 +1989,20 @@ bool AppInitParameterInteraction(Config &config) {
         return false;
     }
 
-    standard_policy.permit_bare_multisig = gArgs.GetBoolArg("-permitbaremultisig", DEFAULT_PERMIT_BAREMULTISIG);
-    standard_policy.max_datacarrier_bytes = gArgs.GetArg("-datacarriersize", MAX_OP_RETURN_RELAY);
+    if (gArgs.IsArgSet("-maxstandardtxsize")) {
+        const int64_t size = gArgs.GetArg("-maxstandardtxsize", 0);
+        if (size < int64_t(MIN_STANDARD_TX_SIZE_SETTING) || size > int64_t(MAX_STANDARD_TX_SIZE_SETTING)) {
+            return InitError(strprintf("-maxstandardtxsize must be between %u and %u",
+                                       MIN_STANDARD_TX_SIZE_SETTING, MAX_STANDARD_TX_SIZE_SETTING));
+        }
+        standard_policy.max_tx_size = uint32_t(size);
+    }
+    standard_policy.permit_nonstd_scripts =
+        gArgs.GetBoolArg("-permitnonstdscripts", standard_policy.permit_nonstd_scripts);
+    standard_policy.permit_bare_multisig =
+        gArgs.GetBoolArg("-permitbaremultisig", standard_policy.permit_bare_multisig);
+    standard_policy.max_datacarrier_bytes =
+        gArgs.GetArg("-datacarriersize", standard_policy.max_datacarrier_bytes);
     SetStandardPolicy(standard_policy);
 
     // Option to startup with mocktime set (used for regression testing):
