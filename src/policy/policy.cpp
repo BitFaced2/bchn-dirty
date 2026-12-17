@@ -105,6 +105,10 @@ bool IsStandard(const CScript &scriptPubKey, txnouttype &whichType, uint32_t fla
 }
 
 bool IsStandardTx(const CTransaction &tx, std::string &reason, uint32_t flags) {
+    return IsStandardTx(tx, reason, flags, GetStandardPolicy());
+}
+
+bool IsStandardTx(const CTransaction &tx, std::string &reason, uint32_t flags, const StandardPolicy &policy) {
     // Note that this standardness check may be safely removed after Upgrade9 activates since at that point nVersion
     // as 1 or 2 will be enforced via consensus, rather than relay policy.
     if (tx.nVersion > CTransaction::MAX_STANDARD_VERSION || tx.nVersion < CTransaction::MIN_STANDARD_VERSION) {
@@ -115,9 +119,9 @@ bool IsStandardTx(const CTransaction &tx, std::string &reason, uint32_t flags) {
     // Extremely large transactions with lots of inputs can cost the network
     // almost as much to process as they cost the sender in fees, because
     // computing signature hashes is O(ninputs*txsize). Limiting transactions
-    // to MAX_STANDARD_TX_SIZE mitigates CPU exhaustion attacks.
+    // to policy.max_tx_size mitigates CPU exhaustion attacks.
     uint32_t sz = tx.GetTotalSize();
-    if (sz > MAX_STANDARD_TX_SIZE) {
+    if (sz > policy.max_tx_size) {
         reason = "tx-size";
         return false;
     }
@@ -140,8 +144,6 @@ bool IsStandardTx(const CTransaction &tx, std::string &reason, uint32_t flags) {
         }
     }
 
-    const StandardPolicy policy = GetStandardPolicy();
-
     CScript::size_type nDataSize = 0;
     txnouttype whichType;
     for (const CTxOut &txout : tx.vout) {
@@ -154,7 +156,7 @@ bool IsStandardTx(const CTransaction &tx, std::string &reason, uint32_t flags) {
             return false;
         }
 
-        if (!::IsStandard(txout.scriptPubKey, whichType, flags)) {
+        if (!::IsStandard(txout.scriptPubKey, whichType, flags) && !policy.permit_nonstd_scripts) {
             reason = "scriptpubkey";
             return false;
         }
@@ -194,8 +196,12 @@ bool IsStandardTx(const CTransaction &tx, std::string &reason, uint32_t flags) {
  * expensive-to-check-upon-redemption script like:
  *   DUP CHECKSIG DROP ... repeated 100 times... OP_1
  */
-bool AreInputsStandard(const CTransaction &tx, const CCoinsViewCache &mapInputs,
-                       uint32_t flags) {
+bool AreInputsStandard(const CTransaction &tx, const CCoinsViewCache &mapInputs, uint32_t flags) {
+    return AreInputsStandard(tx, mapInputs, flags, GetStandardPolicy());
+}
+
+bool AreInputsStandard(const CTransaction &tx, const CCoinsViewCache &mapInputs, uint32_t flags,
+                       const StandardPolicy &policy) {
     if (tx.IsCoinBase()) {
         // Coinbases don't use vin normally.
         return true;
@@ -213,7 +219,7 @@ bool AreInputsStandard(const CTransaction &tx, const CCoinsViewCache &mapInputs,
 
         std::vector<std::vector<uint8_t>> vSolutions;
         txnouttype whichType = Solver(prev.scriptPubKey, vSolutions, flags);
-        if (whichType == TX_NONSTANDARD) {
+        if (whichType == TX_NONSTANDARD && !policy.permit_nonstd_scripts) {
             return false;
         }
     }

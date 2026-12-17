@@ -200,6 +200,9 @@ bool IsStandard(const CScript &scriptPubKey, txnouttype &whichType, uint32_t fla
  */
 bool IsStandardTx(const CTransaction &tx, std::string &reason, uint32_t flags);
 
+/** As above, judged by the given policy instead of the current global one. */
+bool IsStandardTx(const CTransaction &tx, std::string &reason, uint32_t flags, const StandardPolicy &policy);
+
 /**
  * Check for standard transaction types
  * @param[in] mapInputs    Map of previous transactions that have outputs we're
@@ -208,6 +211,10 @@ bool IsStandardTx(const CTransaction &tx, std::string &reason, uint32_t flags);
  */
 bool AreInputsStandard(const CTransaction &tx, const CCoinsViewCache &mapInputs,
                        uint32_t flags);
+
+/** As above, judged by the given policy instead of the current global one. */
+bool AreInputsStandard(const CTransaction &tx, const CCoinsViewCache &mapInputs, uint32_t flags,
+                       const StandardPolicy &policy);
 
 extern uint32_t nBytesPerSigCheck;
 
