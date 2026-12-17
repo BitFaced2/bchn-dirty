@@ -617,7 +617,11 @@ class BitcoinTestFramework(metaclass=BitcoinTestMetaClass):
                 for entry in os.listdir(cache_path(i)):
                     entry_path = cache_path(i, entry)
                     if entry not in ['chainstate', 'blocks', 'gbt']:
-                        os.remove(entry_path)
+                        if os.path.isdir(entry_path):
+                            # e.g. indexes/ (-txindex is on by default)
+                            shutil.rmtree(entry_path)
+                        else:
+                            os.remove(entry_path)
                     elif entry == 'gbt' and os.path.isdir(entry_path):
                         # Clear the gbt/ subtree since its semantics are "cache"
                         shutil.rmtree(entry_path)
