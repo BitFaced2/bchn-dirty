@@ -142,7 +142,6 @@ BOOST_AUTO_TEST_CASE(size_boundaries) {
     BOOST_CHECK(!Check(MakeTxOfSize(100001), b, reason));
     BOOST_CHECK_EQUAL(reason, "tx-size");
     // The friendly limit does not leak into the BCHN defaults.
-    BOOST_CHECK(!Check(MakeTxOfSize(100001), b, reason));
     BOOST_CHECK(Check(MakeTxOfSize(100001), f, reason));
 }
 
@@ -204,10 +203,13 @@ BOOST_AUTO_TEST_CASE(consensus_rules_still_checked_under_friendly) {
     BOOST_CHECK(!Check(notPush, f, reason));
     BOOST_CHECK_EQUAL(reason, "scriptsig-not-pushonly");
 
-    // 10,000 bytes is the limit after Upgrade 12; one more is refused.
+    // 10,000 bytes is the limit after Upgrade 12: 10,000 passes, 10,001 is refused.
     CMutableTransaction bigSig = tx;
     bigSig.vin[0].scriptSig = CScript() << std::vector<uint8_t>(9996, 0x01); // 3-byte push header + data
     BOOST_REQUIRE_EQUAL(bigSig.vin[0].scriptSig.size(), 9999U);
+    BOOST_CHECK(Check(bigSig, f, reason));
+    bigSig.vin[0].scriptSig = CScript() << std::vector<uint8_t>(9997, 0x01);
+    BOOST_REQUIRE_EQUAL(bigSig.vin[0].scriptSig.size(), 10000U);
     BOOST_CHECK(Check(bigSig, f, reason));
     bigSig.vin[0].scriptSig = CScript() << std::vector<uint8_t>(9998, 0x01);
     BOOST_REQUIRE_EQUAL(bigSig.vin[0].scriptSig.size(), 10001U);

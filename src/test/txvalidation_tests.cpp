@@ -21,6 +21,18 @@
 
 BOOST_AUTO_TEST_SUITE(txvalidation_tests)
 
+namespace {
+/** Restores the global standardness policy and fRequireStandard on scope exit, also when a check aborts the test. */
+struct PolicyStateGuard {
+    const StandardPolicy savedPolicy = GetStandardPolicy();
+    const bool savedRequireStandard = ::fRequireStandard;
+    ~PolicyStateGuard() {
+        SetStandardPolicy(savedPolicy);
+        ::fRequireStandard = savedRequireStandard;
+    }
+};
+} // namespace
+
 /**
  * Ensure that the mempool won't accept coinbase transactions.
  */
@@ -121,6 +133,7 @@ BOOST_FIXTURE_TEST_CASE(tx_mempool_reject_dup_txin, TestChain100Setup) {
  * matters is whether it gets past the size check.
  */
 BOOST_FIXTURE_TEST_CASE(standard_policy_applies_without_restart, TestChain100Setup) {
+    PolicyStateGuard guard;
     CMutableTransaction tx;
     tx.nVersion = 2;
     tx.vin.resize(1);
@@ -152,7 +165,6 @@ BOOST_FIXTURE_TEST_CASE(standard_policy_applies_without_restart, TestChain100Set
         BOOST_CHECK(missingInputs);
         BOOST_CHECK_NE(state.GetRejectReason(), "tx-size");
     }
-    SetStandardPolicy(StandardPolicy::BchnDefaults());
 }
 
 /**
@@ -160,7 +172,7 @@ BOOST_FIXTURE_TEST_CASE(standard_policy_applies_without_restart, TestChain100Set
  */
 BOOST_FIXTURE_TEST_CASE(vm_limits_standard_flag_kept_under_friendly_policy, TestChain100Setup) {
     const Consensus::Params &params = GetConfig().GetChainParams().GetConsensus();
-    const bool savedRequireStandard = fRequireStandard;
+    PolicyStateGuard guard;
     fRequireStandard = true;
     SetStandardPolicy(StandardPolicy::NonStandardFriendly());
 
@@ -169,8 +181,6 @@ BOOST_FIXTURE_TEST_CASE(vm_limits_standard_flag_kept_under_friendly_policy, Test
     BOOST_REQUIRE(flags & SCRIPT_ENABLE_MAY2025);
     BOOST_CHECK(flags & SCRIPT_VM_LIMITS_STANDARD);
 
-    SetStandardPolicy(StandardPolicy::BchnDefaults());
-    fRequireStandard = savedRequireStandard;
 }
 
 BOOST_AUTO_TEST_SUITE_END()
