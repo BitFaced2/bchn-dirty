@@ -12,6 +12,7 @@
 
 #include <string>
 
+class CChainParams;
 class CCoinsViewCache;
 class CTransaction;
 class CTxIn;
@@ -143,6 +144,49 @@ static constexpr uint32_t STANDARD_NOT_MANDATORY_VERIFY_FLAGS =
 static constexpr uint32_t STANDARD_LOCKTIME_VERIFY_FLAGS =
     LOCKTIME_VERIFY_SEQUENCE | LOCKTIME_MEDIAN_TIME_PAST;
 
+/** Default for -permitbaremultisig */
+static constexpr bool DEFAULT_PERMIT_BAREMULTISIG = true;
+
+/** Smallest and largest value the max standard transaction size setting accepts. */
+static constexpr uint32_t MIN_STANDARD_TX_SIZE_SETTING = 100000;
+static constexpr uint32_t MAX_STANDARD_TX_SIZE_SETTING = 1000000; // == MAX_TX_SIZE
+static_assert(MAX_STANDARD_TX_SIZE_SETTING == MAX_TX_SIZE,
+              "the largest standard transaction size setting is the consensus maximum");
+
+/**
+ * Every standardness rule that a node operator may change at run time. Read it with GetStandardPolicy() and replace
+ * it with SetStandardPolicy().
+ */
+struct StandardPolicy {
+    uint32_t max_tx_size;           //!< bytes, MIN_..MAX_STANDARD_TX_SIZE_SETTING
+    bool permit_nonstd_scripts;     //!< non-standard output scripts and spent outputs
+    bool permit_bare_multisig;
+    uint32_t max_datacarrier_bytes; //!< total OP_RETURN script bytes per tx
+    CFeeRate dust_relay_fee;
+
+    static StandardPolicy NonStandardFriendly();
+    static StandardPolicy BchnDefaults();
+
+    friend bool operator==(const StandardPolicy &a, const StandardPolicy &b) {
+        return a.max_tx_size == b.max_tx_size && a.permit_nonstd_scripts == b.permit_nonstd_scripts &&
+               a.permit_bare_multisig == b.permit_bare_multisig &&
+               a.max_datacarrier_bytes == b.max_datacarrier_bytes && a.dust_relay_fee == b.dust_relay_fee;
+    }
+    friend bool operator!=(const StandardPolicy &a, const StandardPolicy &b) { return !(a == b); }
+};
+
+enum class StandardPolicyPreset { NonStandardFriendly, BchnDefaults, Custom };
+
+StandardPolicyPreset DetectPreset(const StandardPolicy &policy);
+
+/** BchnDefaults() on regtest, NonStandardFriendly() on every other network. */
+StandardPolicy DefaultStandardPolicy(const CChainParams &params);
+
+/** A copy of the current policy, taken under g_standard_policy_mutex. */
+StandardPolicy GetStandardPolicy();
+/** Replace the current policy. */
+void SetStandardPolicy(const StandardPolicy &policy);
+
 Amount GetDustThreshold(const CTxOut &txout, const CFeeRate &dustRelayFee);
 
 bool IsDust(const CTxOut &txout, const CFeeRate &dustRelayFee);
@@ -165,7 +209,6 @@ bool IsStandardTx(const CTransaction &tx, std::string &reason, uint32_t flags);
 bool AreInputsStandard(const CTransaction &tx, const CCoinsViewCache &mapInputs,
                        uint32_t flags);
 
-extern CFeeRate dustRelayFee;
 extern uint32_t nBytesPerSigCheck;
 
 /**

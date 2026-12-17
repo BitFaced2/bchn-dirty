@@ -1942,6 +1942,9 @@ bool AppInitParameterInteraction(Config &config) {
         }
     }
 
+    // The standardness policy starts from what is set now and is stored once all options are parsed.
+    StandardPolicy standard_policy = GetStandardPolicy();
+
     // Feerate used to define dust.  Shouldn't be changed lightly as old
     // implementations may inadvertently create non-standard transactions.
     if (gArgs.IsArgSet("-dustrelayfee")) {
@@ -1951,7 +1954,7 @@ bool AppInitParameterInteraction(Config &config) {
             return InitError(AmountErrMsg("dustrelayfee",
                                           gArgs.GetArg("-dustrelayfee", "")));
         }
-        dustRelayFee = CFeeRate(n);
+        standard_policy.dust_relay_fee = CFeeRate(n);
     }
 
     fRequireStandard =
@@ -1976,8 +1979,9 @@ bool AppInitParameterInteraction(Config &config) {
         return false;
     }
 
-    fIsBareMultisigStd = gArgs.GetBoolArg("-permitbaremultisig", DEFAULT_PERMIT_BAREMULTISIG);
-    nMaxDatacarrierBytes = gArgs.GetArg("-datacarriersize", MAX_OP_RETURN_RELAY);
+    standard_policy.permit_bare_multisig = gArgs.GetBoolArg("-permitbaremultisig", DEFAULT_PERMIT_BAREMULTISIG);
+    standard_policy.max_datacarrier_bytes = gArgs.GetArg("-datacarriersize", MAX_OP_RETURN_RELAY);
+    SetStandardPolicy(standard_policy);
 
     // Option to startup with mocktime set (used for regression testing):
     SetMockTime(gArgs.GetArg("-mocktime", 0)); // SetMockTime(0) is a no-op

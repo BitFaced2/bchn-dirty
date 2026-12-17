@@ -1795,8 +1795,9 @@ UniValue::Object MempoolInfoToJSON(const Config &config, const CTxMemPool &pool)
     ret.emplace_back("maxmempool", maxmempool);
     ret.emplace_back("mempoolminfee", ValueFromAmount(std::max(pool.GetMinFee(maxmempool), ::minRelayTxFee).GetFeePerK()));
     ret.emplace_back("minrelaytxfee", ValueFromAmount(::minRelayTxFee.GetFeePerK()));
-    ret.emplace_back("permitbaremultisig", ::fIsBareMultisigStd);
-    ret.emplace_back("maxdatacarriersize", ::nMaxDatacarrierBytes);
+    const StandardPolicy policy = GetStandardPolicy();
+    ret.emplace_back("permitbaremultisig", policy.permit_bare_multisig);
+    ret.emplace_back("maxdatacarriersize", policy.max_datacarrier_bytes);
     return ret;
 }
 
@@ -2947,7 +2948,8 @@ static UniValue fillmempool(const Config &config, const JSONRPCRequest &request)
         }
     }
 
-    const size_t op_return_size = std::max<size_t>(3u, ::nMaxDatacarrierBytes) - 3;
+    const StandardPolicy policy = GetStandardPolicy();
+    const size_t op_return_size = std::max<size_t>(3u, policy.max_datacarrier_bytes) - 3;
     const CTxOut op_return(Amount::zero(), CScript() << OP_RETURN << std::vector<uint8_t>(op_return_size));
 
     CFeeRate last_fee_rate;
@@ -2987,7 +2989,7 @@ static UniValue fillmempool(const Config &config, const JSONRPCRequest &request)
                 continue;
             }
             out.nValue -= fee_per_output;
-            if (!MoneyRange(out.nValue) || IsDust(out, ::dustRelayFee)) {
+            if (!MoneyRange(out.nValue) || IsDust(out, policy.dust_relay_fee)) {
                 throw JSONRPCError(RPC_INTERNAL_ERROR, strprintf("Bad amount for txout: %s", out.nValue.ToString()));
             }
         }

@@ -302,6 +302,7 @@ add_boost_unit_tests_to_suite(bitcoin test_bitcoin
     timedata_tests.cpp
     token_tests.cpp
     torcontrol_tests.cpp
+    standard_policy_tests.cpp
     transaction_tests.cpp
     txindex_tests.cpp
     txrequest_tests.cpp

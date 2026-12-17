@@ -14,8 +14,6 @@
 #include <util/strencodings.h>
 #include <util/system.h>
 
-uint32_t nMaxDatacarrierBytes = MAX_OP_RETURN_RELAY;
-
 ScriptID::ScriptID(const CScript &in, bool is32)
     : var(is32 ? var_t{Hash(in)} : var_t{Hash160(in)}) {}
 
