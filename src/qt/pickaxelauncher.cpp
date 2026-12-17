@@ -9,26 +9,26 @@
 #include <fs.h>
 #include <interfaces/node.h>
 #include <key_io.h>
+#include <netaddress.h>
+#include <netbase.h>
 #include <qt/guiutil.h>
 #include <univalue.h>
 #include <util/system.h>
 
+#include <QCryptographicHash>
 #include <QDir>
 #include <QDirIterator>
+#include <QFile>
 #include <QFileInfo>
-#include <QJsonArray>
-#include <QJsonDocument>
-#include <QJsonObject>
 #include <QMessageBox>
-#include <QNetworkAccessManager>
-#include <QNetworkReply>
-#include <QNetworkRequest>
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QProgressDialog>
 #include <QPushButton>
 #include <QSettings>
+#include <QStandardPaths>
 #include <QStringList>
+#include <QTimer>
 #include <QUrl>
 #include <QWidget>
 
@@ -42,24 +42,40 @@ namespace {
 const char *const HOST_ADDRESS = "";
 const char *const HOST_FEE_PERCENT = "2";
 
-const char *const RELEASES_LATEST =
-    "https://api.github.com/repos/CyberAshven/pickaxe-miner/releases/latest";
 const char *const PROJECT_URL = "https://github.com/CyberAshven/pickaxe-miner";
 
-constexpr qint64 MAX_ARCHIVE_BYTES = 512LL * 1024 * 1024;
-constexpr qint64 MAX_RELEASE_JSON_BYTES = 4LL * 1024 * 1024;
-constexpr qint64 MAX_SUMS_BYTES = 64LL * 1024;
-constexpr int TRANSFER_TIMEOUT_MS = 30000;
+// The Pickaxe release MINE installs
+// What: its tag, and the size and SHA-256 of its archive for each platform,
+// copied from the release's SHA256SUMS.txt after its Sigstore bundle
+// (SHA256SUMS.txt.sigstore.json) verified: signed by
+// CyberAshven/pickaxe-miner/.github/workflows/release.yml on a GitHub-hosted
+// runner. The download must match both before anything is unpacked.
+// Why: the bytes MINE runs are the ones reviewed in this file, whoever holds
+// the GitHub account or the download host. After the first install Pickaxe
+// updates itself and checks the Sigstore bundle of each update first.
+// To move to a newer release: verify its bundle as Pickaxe's
+// docs/updates.md shows ("Verifying releases from downstream projects"),
+// then change the tag and every line below together.
+const char *const PICKAXE_TAG = "pickaxe-miner-v0.0.8";
 
-// Release downloads come only from GitHub, over https.
-bool AllowedUrl(const QUrl &url) {
-    static const QStringList hosts{
-        QStringLiteral("api.github.com"), QStringLiteral("github.com"),
-        QStringLiteral("objects.githubusercontent.com"),
-        QStringLiteral("release-assets.githubusercontent.com")};
-    return url.scheme() == QLatin1String("https") &&
-           hosts.contains(url.host().toLower());
-}
+struct PinnedArchive {
+    const char *suffix;
+    qint64 size;
+    const char *sha256;
+};
+
+constexpr PinnedArchive PINNED_ARCHIVES[] = {
+    {"linux-x86_64.tar.gz", 83120756,
+     "1bb7c72882de51ec883bdb47d1c07267c88241700c99096bcf09fd17965692be"},
+    {"linux-arm64.tar.gz", 51004055,
+     "6e85c981003c4479857c3f773cc20735c9e283f2b21f64613f41a5d08286f65e"},
+    {"macos-arm64.tar.gz", 33998792,
+     "b33b4f600adccd2719c4ce6b3f2d5b39fce3b7f85305b019c3ddf6ec57013c85"},
+    {"windows-x86_64.zip", 81652999,
+     "01d3f367fecbd13ac234237ec7e0e78fc8a8c91fa5345b43d6182a6f0d36f7e3"},
+    {"windows-arm64.zip", 45671116,
+     "e2a3f3f9cca9015d8df5da4d3d73220b57b128097ab6aa5c72e86c8154710d22"},
+};
 
 // The end of this platform's archive name in a Pickaxe release, such as
 // "linux-x86_64.tar.gz". Empty where Pickaxe publishes no build.
@@ -129,37 +145,6 @@ const char *const PAYOUT_KEY = "pickaxe/payout";
 // Kept as the choice when the miner types an address in Pickaxe.
 const char *const PAYOUT_OWN = "own";
 
-bool IsSha256Hex(const QByteArray &hex) {
-    if (hex.size() != 64) {
-        return false;
-    }
-    for (const char c : hex) {
-        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) {
-            return false;
-        }
-    }
-    return true;
-}
-
-bool IsSafeTag(const QString &tag) {
-    const QLatin1String prefix("pickaxe-miner-v");
-    if (!tag.startsWith(prefix) || tag.contains(QLatin1String(".."))) {
-        return false;
-    }
-    const QString suffix = tag.mid(prefix.size());
-    if (suffix.isEmpty()) {
-        return false;
-    }
-    for (const QChar ch : suffix) {
-        const ushort u = ch.unicode();
-        if (!((u >= '0' && u <= '9') || (u >= 'a' && u <= 'z') ||
-              (u >= 'A' && u <= 'Z') || u == '.' || u == '-' || u == '_')) {
-            return false;
-        }
-    }
-    return true;
-}
-
 // Finds ExecutableName() under root, skipping hidden/internal dot folders
 // such as Pickaxe's .pickaxe-old-<time> swap backups (which Windows does
 // not mark with FILE_ATTRIBUTE_HIDDEN). Picks the shallowest match.
@@ -206,13 +191,57 @@ QString TarProgram() {
     return QStringLiteral("tar");
 }
 
+// The pin for this platform's archive, or nothing where Pickaxe publishes no
+// build.
+const PinnedArchive *PinnedForPlatform() {
+    const QString suffix = ArchiveSuffix();
+    for (const PinnedArchive &pinned : PINNED_ARCHIVES) {
+        if (!suffix.isEmpty() && suffix == QLatin1String(pinned.suffix)) {
+            return &pinned;
+        }
+    }
+    return nullptr;
+}
+
+// curl downloads Pickaxe: the Qt that release builds link has no HTTPS (its
+// depends build turns off TLS and HTTP), while curl ships with Windows 10
+// and later, with macOS, and with most Linux systems. On Windows and macOS
+// the system copy is named by path, never looked up.
+QString CurlProgram() {
+#if defined(Q_OS_WIN)
+    const QString root =
+        qEnvironmentVariable("SystemRoot", QStringLiteral("C:/Windows"));
+    const QString systemCurl =
+        QDir(root).filePath(QStringLiteral("System32/curl.exe"));
+    return QFileInfo::exists(systemCurl) ? systemCurl : QString();
+#elif defined(Q_OS_MAC)
+    return QFileInfo::exists(QStringLiteral("/usr/bin/curl"))
+               ? QStringLiteral("/usr/bin/curl")
+               : QString();
+#else
+    return QStandardPaths::findExecutable(QStringLiteral("curl"));
+#endif
+}
+
+// The SHA-256 of the file at path, in lower-case hex; empty when unreadable.
+QByteArray FileSha256(const QString &path) {
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        return QByteArray();
+    }
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    if (!hash.addData(&file)) {
+        return QByteArray();
+    }
+    return hash.result().toHex();
+}
+
 } // namespace
 
 PickaxeLauncher::PickaxeLauncher(QWidget *parent, interfaces::Node &node,
                                  WalletName walletName)
     : QObject(parent), m_parent(parent), m_node(node),
-      m_walletName(std::move(walletName)),
-      m_network(new QNetworkAccessManager(this)) {}
+      m_walletName(std::move(walletName)) {}
 
 QString PickaxeLauncher::installDir() const {
     return GUIUtil::boostPathToQString(GetDataDir(false) / "pickaxe");
@@ -250,11 +279,21 @@ void PickaxeLauncher::start() {
         launch(executable);
         return;
     }
-    if (ArchiveSuffix().isEmpty()) {
+    const PinnedArchive *pinned = PinnedForPlatform();
+    if (!pinned) {
         QMessageBox::information(
             m_parent, tr("MINE"),
             tr("Pickaxe has no build for this platform yet. See %1.")
                 .arg(QString::fromLatin1(PROJECT_URL)));
+        return;
+    }
+    const std::optional<QString> proxy = proxyUrl();
+    if (!proxy) {
+        QMessageBox::warning(
+            m_parent, tr("MINE"),
+            tr("This node reaches the network only through Tor (-onlynet) "
+               "but has no proxy for it (-onion or -proxy), so MINE does not "
+               "download Pickaxe from GitHub directly."));
         return;
     }
 
@@ -264,6 +303,11 @@ void PickaxeLauncher::start() {
                  "from here, out of the miner's share.")
                   .arg(QString::fromLatin1(HOST_FEE_PERCENT));
     }
+    const QString route =
+        proxy->isEmpty()
+            ? QString()
+            : tr(" The download goes through %1, the proxy this node uses.")
+                  .arg(proxy->toHtmlEscaped());
     QMessageBox box(m_parent);
     box.setWindowTitle(tr("MINE"));
     box.setIcon(QMessageBox::Question);
@@ -274,247 +318,192 @@ void PickaxeLauncher::start() {
            "node: BCH with ASICs on your network over Stratum V2 "
            "(translating SV1 miners to SV2), solo or with P2Pool v2, or "
            "CashTokens with this computer's GPUs.</p>"
-           "<p>It is not installed yet. Download its latest release from "
-           "GitHub into %2? The download is checked against the release's "
-           "SHA-256 checksums before anything is unpacked, and Pickaxe keeps "
-           "itself up to date after that.</p>"
+           "<p>It is not installed yet. Download %2 from GitHub into %3? "
+           "The download must match the size and SHA-256 that BCHN Dirty "
+           "carries for this release before anything is unpacked. After "
+           "that, Pickaxe keeps itself up to date and checks the signature "
+           "of each update first.%4</p>"
            "<p>Pickaxe has its own donation, shown in its Advanced settings. "
-           "%3</p>")
-            .arg(QString::fromLatin1(PROJECT_URL), installDir().toHtmlEscaped(),
-                 fee));
+           "%5</p>")
+            .arg(QString::fromLatin1(PROJECT_URL),
+                 QString::fromLatin1(PICKAXE_TAG),
+                 installDir().toHtmlEscaped(), route, fee));
     box.setStandardButtons(QMessageBox::Yes | QMessageBox::Cancel);
     box.setDefaultButton(QMessageBox::Yes);
     if (box.exec() != QMessageBox::Yes) {
         return;
     }
+    download(*proxy);
+}
+
+// How MINE and Pickaxe reach GitHub
+// What: through the SOCKS5 proxy this node connects through (-proxy, also
+// when set in Options), or, when -onlynet leaves only Tor, its Tor proxy
+// (-onion); the proxy resolves names (socks5h), as it does for the node.
+// Empty: directly. Nothing: the node reaches the network only through Tor
+// and has no proxy for it, so nothing may go out directly.
+// Why: a node behind Tor should not show its address to GitHub when MINE
+// downloads Pickaxe, nor when Pickaxe checks for updates.
+std::optional<QString> PickaxeLauncher::proxyUrl() const {
+    const auto socks = [](const proxyType &proxy) {
+        return QStringLiteral("socks5h://") +
+               QString::fromStdString(proxy.proxy.ToStringIPPort());
+    };
+    proxyType proxy;
+    if (m_node.getProxy(NET_IPV4, proxy) && proxy.IsValid()) {
+        return socks(proxy);
+    }
+    bool clearnet = true;
+    if (gArgs.IsArgSet("-onlynet")) {
+        clearnet = false;
+        for (const std::string &name : gArgs.GetArgs("-onlynet")) {
+            const Network net = ParseNetwork(name);
+            if (net == NET_IPV4 || net == NET_IPV6) {
+                clearnet = true;
+            }
+        }
+    }
+    if (clearnet) {
+        return QString();
+    }
+    if (m_node.getProxy(NET_ONION, proxy) && proxy.IsValid()) {
+        return socks(proxy);
+    }
+    return std::nullopt;
+}
+
+void PickaxeLauncher::download(const QString &proxy) {
+    const PinnedArchive *pinned = PinnedForPlatform();
+    const QString curl = CurlProgram();
+    if (curl.isEmpty()) {
+        return fail(tr("MINE downloads Pickaxe with curl, which this computer "
+                       "does not have. Install curl and click MINE again, or "
+                       "install Pickaxe yourself from %1.")
+                        .arg(QString::fromLatin1(PROJECT_URL)));
+    }
+    if (!QDir().mkpath(installDir())) {
+        return fail(tr("Could not create %1.").arg(installDir()));
+    }
+    const QString tag = QString::fromLatin1(PICKAXE_TAG);
+    const QString name = tag + QLatin1Char('-') + QLatin1String(pinned->suffix);
+    const QString url = QString::fromLatin1(PROJECT_URL) +
+                        QStringLiteral("/releases/download/") + tag +
+                        QLatin1Char('/') + name;
+    const QString part = QDir(installDir()).filePath(name + QStringLiteral(".part"));
+    QFile::remove(part);
 
     m_busy = true;
-    m_progress = new QProgressDialog(tr("Looking up the latest Pickaxe release..."),
-                                     tr("Cancel"), 0, 0, m_parent);
+    m_progress = new QProgressDialog(tr("Downloading %1...").arg(name),
+                                     tr("Cancel"), 0, 1000, m_parent);
     m_progress->setWindowTitle(tr("MINE"));
     m_progress->setMinimumDuration(0);
     m_progress->setAutoClose(false);
     m_progress->setAutoReset(false);
-    m_progress->show();
-    fetchRelease();
-}
-
-QNetworkReply *PickaxeLauncher::get(const QString &url, qint64 maxBytes) {
-    QNetworkRequest request{QUrl(url)};
-    request.setHeader(QNetworkRequest::UserAgentHeader,
-                      QStringLiteral("BCHN-Dirty-MINE"));
-    if (QUrl(url).host() == QLatin1String("api.github.com")) {
-        request.setRawHeader("Accept", "application/vnd.github+json");
-    }
-    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
-                         QNetworkRequest::UserVerifiedRedirectPolicy);
-#if QT_VERSION >= QT_VERSION_CHECK(5, 15, 0)
-    request.setTransferTimeout(TRANSFER_TIMEOUT_MS);
-#endif
-    QNetworkReply *reply = m_network->get(request);
-    connect(reply, &QNetworkReply::redirected, reply, [this, reply](const QUrl &to) {
-        if (AllowedUrl(to)) {
-            Q_EMIT reply->redirectAllowed();
-        } else {
-            m_abortReason = tr("GitHub redirected the download to %1, which "
-                               "is not a GitHub release host.")
-                                .arg(to.host());
-            reply->abort();
-        }
-    });
-    connect(reply, &QNetworkReply::downloadProgress, reply,
-            [this, reply, maxBytes](qint64 received, qint64) {
-                if (received > maxBytes) {
-                    m_abortReason = tr("The answer from GitHub is larger "
-                                       "than expected.");
-                    reply->abort();
-                }
-            });
-    if (m_progress) {
-        connect(m_progress, &QProgressDialog::canceled, reply,
-                &QNetworkReply::abort);
-    }
-    return reply;
-}
-
-bool PickaxeLauncher::succeeded(QNetworkReply *reply) {
-    if (m_progress && m_progress->wasCanceled()) {
-        finish();
-        return false;
-    }
-    if (!m_abortReason.isEmpty()) {
-        fail(m_abortReason);
-        return false;
-    }
-    const int status =
-        reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-    if (reply->error() != QNetworkReply::NoError || status != 200) {
-        fail(tr("Downloading from GitHub failed: %1").arg(reply->errorString()));
-        return false;
-    }
-    return true;
-}
-
-void PickaxeLauncher::fetchRelease() {
-    QNetworkReply *reply =
-        get(QString::fromLatin1(RELEASES_LATEST), MAX_RELEASE_JSON_BYTES);
-    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
-        reply->deleteLater();
-        if (!succeeded(reply)) {
-            return;
-        }
-        const QJsonObject release =
-            QJsonDocument::fromJson(reply->readAll()).object();
-        m_tag = release.value(QStringLiteral("tag_name")).toString();
-        if (!IsSafeTag(m_tag)) {
-            return fail(tr("The latest Pickaxe release has an unexpected tag."));
-        }
-        // The archive name carries the version, so the checksum line for it
-        // belongs to this release only.
-        m_assetName = m_tag + QLatin1Char('-') + ArchiveSuffix();
-        QString sumsUrl;
-        for (const QJsonValue &value :
-             release.value(QStringLiteral("assets")).toArray()) {
-            const QJsonObject asset = value.toObject();
-            const QString name = asset.value(QStringLiteral("name")).toString();
-            const QString url =
-                asset.value(QStringLiteral("browser_download_url")).toString();
-            if (name == m_assetName) {
-                m_assetUrl = url;
-                m_assetSize = qint64(asset.value(QStringLiteral("size")).toDouble());
-                const QString digest =
-                    asset.value(QStringLiteral("digest")).toString();
-                if (digest.startsWith(QLatin1String("sha256:"))) {
-                    m_githubDigest = digest.mid(7).toLower().toLatin1();
-                }
-            } else if (name == QLatin1String("SHA256SUMS.txt")) {
-                sumsUrl = url;
-            }
-        }
-        if (m_assetUrl.isEmpty() || sumsUrl.isEmpty()) {
-            return fail(tr("Release %1 has no %2 or no SHA256SUMS.txt.")
-                            .arg(m_tag, m_assetName));
-        }
-        if (!AllowedUrl(QUrl(m_assetUrl)) || !AllowedUrl(QUrl(sumsUrl))) {
-            return fail(tr("Release %1 points outside GitHub.").arg(m_tag));
-        }
-        if (m_assetSize <= 0 || m_assetSize > MAX_ARCHIVE_BYTES) {
-            return fail(tr("%1 has an unexpected size.").arg(m_assetName));
-        }
-        fetchChecksums(sumsUrl);
-    });
-}
-
-void PickaxeLauncher::fetchChecksums(const QString &sumsUrl) {
-    m_progress->setLabelText(tr("Downloading the checksums of %1...").arg(m_tag));
-    QNetworkReply *reply = get(sumsUrl, MAX_SUMS_BYTES);
-    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
-        reply->deleteLater();
-        if (!succeeded(reply)) {
-            return;
-        }
-        int matches = 0;
-        const QList<QByteArray> lines = reply->readAll().split('\n');
-        for (const QByteArray &line : lines) {
-            const QList<QByteArray> parts = line.simplified().split(' ');
-            if (parts.size() != 2) {
-                continue;
-            }
-            QByteArray name = parts[1];
-            if (name.startsWith('*')) {
-                name.remove(0, 1);
-            }
-            if (QString::fromUtf8(name) == m_assetName) {
-                m_expectedSha256 = parts[0].toLower();
-                ++matches;
-            }
-        }
-        if (matches != 1 || !IsSha256Hex(m_expectedSha256)) {
-            return fail(tr("SHA256SUMS.txt of %1 has no single checksum for %2.")
-                            .arg(m_tag, m_assetName));
-        }
-        if (!m_githubDigest.isEmpty() && m_githubDigest != m_expectedSha256) {
-            return fail(tr("SHA256SUMS.txt and GitHub disagree about the "
-                           "checksum of %1.")
-                            .arg(m_assetName));
-        }
-        fetchArchive();
-    });
-}
-
-void PickaxeLauncher::fetchArchive() {
-    if (!QDir().mkpath(installDir())) {
-        return fail(tr("Could not create %1.").arg(installDir()));
-    }
-    m_archive.setFileName(
-        QDir(installDir()).filePath(m_assetName + QStringLiteral(".part")));
-    if (!m_archive.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        return fail(tr("Could not write %1.").arg(m_archive.fileName()));
-    }
-    m_hash.reset();
-    m_received = 0;
-    m_progress->setLabelText(tr("Downloading %1...").arg(m_assetName));
-    m_progress->setRange(0, 1000);
     m_progress->setValue(0);
+    m_progress->show();
 
-    QNetworkReply *reply = get(m_assetUrl, m_assetSize);
-    const auto take = [this, reply]() {
-        const QByteArray chunk = reply->readAll();
-        if (chunk.isEmpty()) {
-            return;
+    // --disable (first) skips any .curlrc. https only, also after
+    // redirects; at most the pinned size; a stalled transfer ends.
+    QStringList args{QStringLiteral("--disable"),
+                     QStringLiteral("--proto"),
+                     QStringLiteral("=https"),
+                     QStringLiteral("--proto-redir"),
+                     QStringLiteral("=https"),
+                     QStringLiteral("--fail"),
+                     QStringLiteral("--location"),
+                     QStringLiteral("--max-redirs"),
+                     QStringLiteral("5"),
+                     QStringLiteral("--silent"),
+                     QStringLiteral("--show-error"),
+                     QStringLiteral("--max-filesize"),
+                     QString::number(pinned->size),
+                     QStringLiteral("--connect-timeout"),
+                     QStringLiteral("60"),
+                     QStringLiteral("--speed-limit"),
+                     QStringLiteral("1024"),
+                     QStringLiteral("--speed-time"),
+                     QStringLiteral("120"),
+                     QStringLiteral("--output"),
+                     part};
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    if (!proxy.isEmpty()) {
+        args << QStringLiteral("--proxy") << proxy;
+        // A NO_PROXY list must not send GitHub around the proxy.
+        env.remove(QStringLiteral("NO_PROXY"));
+        env.remove(QStringLiteral("no_proxy"));
+    }
+    args << url;
+
+    auto *process = new QProcess(this);
+    process->setProgram(curl);
+    process->setArguments(args);
+    process->setProcessEnvironment(env);
+    process->setProcessChannelMode(QProcess::SeparateChannels);
+    auto *ticker = new QTimer(process);
+    connect(ticker, &QTimer::timeout, this, [this, part, size = pinned->size]() {
+        if (m_progress) {
+            m_progress->setValue(
+                int(qMin<qint64>(QFileInfo(part).size(), size) * 1000 / size));
         }
-        m_received += chunk.size();
-        if (m_received > m_assetSize) {
-            m_abortReason = tr("%1 is larger than GitHub says.").arg(m_assetName);
-            reply->abort();
-            return;
-        }
-        m_hash.addData(chunk);
-        if (m_archive.write(chunk) != chunk.size()) {
-            m_abortReason = tr("Could not write %1.").arg(m_archive.fileName());
-            reply->abort();
-        }
-    };
-    connect(reply, &QNetworkReply::readyRead, this, take);
-    connect(reply, &QNetworkReply::downloadProgress, this,
-            [this](qint64 received, qint64) {
-                if (m_progress) {
-                    m_progress->setValue(int(received * 1000 / m_assetSize));
-                }
-            });
-    connect(reply, &QNetworkReply::finished, this, [this, reply, take]() {
-        reply->deleteLater();
-        take();
-        m_archive.close();
-        if (!succeeded(reply)) {
-            return;
-        }
-        if (m_received != m_assetSize) {
-            return fail(tr("The download of %1 is incomplete.").arg(m_assetName));
-        }
-        if (m_hash.result().toHex() != m_expectedSha256) {
-            return fail(tr("%1 does not match its SHA-256 in SHA256SUMS.txt. "
-                           "Nothing was unpacked.")
-                            .arg(m_assetName));
-        }
-        unpack();
     });
+    ticker->start(250);
+    connect(m_progress, &QProgressDialog::canceled, process, &QProcess::kill);
+    connect(process, &QProcess::errorOccurred, this,
+            [this, process, part, curl](QProcess::ProcessError error) {
+                if (error != QProcess::FailedToStart) {
+                    return;
+                }
+                process->deleteLater();
+                QFile::remove(part);
+                fail(tr("Could not run %1 to download Pickaxe.").arg(curl));
+            });
+    connect(process,
+            QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
+            [this, process, part, name, pinned](int code,
+                                                QProcess::ExitStatus status) {
+                process->deleteLater();
+                if (m_progress && m_progress->wasCanceled()) {
+                    QFile::remove(part);
+                    return finish();
+                }
+                if (status != QProcess::NormalExit || code != 0) {
+                    QFile::remove(part);
+                    return fail(
+                        tr("Downloading %1 failed: %2")
+                            .arg(name, QString::fromLocal8Bit(
+                                           process->readAllStandardError())
+                                           .trimmed()));
+                }
+                if (QFileInfo(part).size() != pinned->size ||
+                    FileSha256(part) != QByteArray(pinned->sha256)) {
+                    QFile::remove(part);
+                    return fail(tr("%1 does not match the size and SHA-256 "
+                                   "BCHN Dirty carries for it. Nothing was "
+                                   "unpacked.")
+                                    .arg(name));
+                }
+                unpack(part);
+            });
+    process->start();
 }
 
-void PickaxeLauncher::unpack() {
+void PickaxeLauncher::unpack(const QString &download) {
     const QDir base(installDir());
-    const QString archive = base.filePath(m_assetName);
+    QString name = QFileInfo(download).fileName();
+    name.chop(int(qstrlen(".part")));
+    const QString archive = base.filePath(name);
     const QString staging = base.filePath(QStringLiteral("staging"));
     QFile::remove(archive);
-    if (!QFile::rename(m_archive.fileName(), archive)) {
-        return fail(tr("Could not move %1 into place.").arg(m_assetName));
+    if (!QFile::rename(download, archive)) {
+        QFile::remove(download);
+        return fail(tr("Could not move %1 into place.").arg(name));
     }
     QDir(staging).removeRecursively();
     if (!QDir().mkpath(staging)) {
         QFile::remove(archive);
         return fail(tr("Could not create %1.").arg(staging));
     }
-    m_progress->setLabelText(tr("Unpacking %1...").arg(m_assetName));
+    m_progress->setLabelText(tr("Unpacking %1...").arg(name));
     m_progress->setRange(0, 0);
 
     // tar ships with Linux, macOS and Windows 10 and later, and reads both
@@ -526,18 +515,19 @@ void PickaxeLauncher::unpack() {
                        staging});
     connect(m_progress, &QProgressDialog::canceled, tar, &QProcess::kill);
     connect(tar, &QProcess::errorOccurred, this,
-            [this, tar, archive, staging](QProcess::ProcessError error) {
+            [this, tar, archive, staging, name](QProcess::ProcessError error) {
                 if (error != QProcess::FailedToStart) {
                     return;
                 }
                 tar->deleteLater();
                 QFile::remove(archive);
                 QDir(staging).removeRecursively();
-                fail(tr("Could not run tar to unpack %1.").arg(m_assetName));
+                fail(tr("Could not run tar to unpack %1.").arg(name));
             });
     connect(tar, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
             this,
-            [this, tar, archive, staging](int code, QProcess::ExitStatus status) {
+            [this, tar, archive, staging, name](int code,
+                                                QProcess::ExitStatus status) {
                 tar->deleteLater();
                 QFile::remove(archive);
                 if (m_progress && m_progress->wasCanceled()) {
@@ -547,14 +537,13 @@ void PickaxeLauncher::unpack() {
                 if (status != QProcess::NormalExit || code != 0) {
                     QDir(staging).removeRecursively();
                     return fail(tr("Unpacking %1 failed: %2")
-                                    .arg(m_assetName,
-                                         QString::fromLocal8Bit(
-                                             tar->readAllStandardError())
-                                             .trimmed()));
+                                    .arg(name, QString::fromLocal8Bit(
+                                                   tar->readAllStandardError())
+                                                   .trimmed()));
                 }
                 if (FindExecutable(staging).isEmpty()) {
                     QDir(staging).removeRecursively();
-                    return fail(tr("%1 has no %2.").arg(m_assetName, ExecutableName()));
+                    return fail(tr("%1 has no %2.").arg(name, ExecutableName()));
                 }
                 const QString app =
                     QDir(installDir()).filePath(QStringLiteral("app"));
@@ -582,16 +571,41 @@ void PickaxeLauncher::launch(const QString &executable) {
     process.setProgram(executable);
     process.setArguments(args);
     process.setWorkingDirectory(QFileInfo(executable).absolutePath());
+    const std::optional<QString> proxy = proxyUrl();
+    if (!proxy) {
+        QMessageBox::warning(
+            m_parent, tr("MINE"),
+            tr("This node reaches the network only through Tor (-onlynet) "
+               "but has no proxy for it (-onion or -proxy), so MINE does not "
+               "start Pickaxe, which would check for updates directly."));
+        return;
+    }
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-    // Pickaxe finds a node at 127.0.0.1:8332 (or 48332 on chipnet) and reads
-    // BCHN's cookie from BCHN's default folder; this names the cookie of this
-    // node's own data folder, wherever it is.
-    const fs::path cookie = AbsPathForConfigVal(
-        fs::path(gArgs.GetArg("-rpccookiefile", ".cookie")));
-    if (!env.contains(QStringLiteral("PICKAXE_NODE_RPC_COOKIE")) &&
-        fs::exists(cookie)) {
-        env.insert(QStringLiteral("PICKAXE_NODE_RPC_COOKIE"),
-                   GUIUtil::boostPathToQString(cookie));
+    // The login of this node, whatever the environment holds: Pickaxe tries
+    // PICKAXE_NODE_RPC_USER and _PASSWORD before a cookie. A node with
+    // -rpcpassword (in bitcoin.conf or on the command line) writes no
+    // cookie; any other node writes one, wherever -datadir and
+    // -rpccookiefile put it. Pickaxe alone sees this environment.
+    env.remove(QStringLiteral("PICKAXE_NODE_RPC_USER"));
+    env.remove(QStringLiteral("PICKAXE_NODE_RPC_PASSWORD"));
+    env.remove(QStringLiteral("PICKAXE_NODE_RPC_COOKIE"));
+    if (!gArgs.GetArg("-rpcpassword", "").empty()) {
+        env.insert(QStringLiteral("PICKAXE_NODE_RPC_USER"),
+                   QString::fromStdString(gArgs.GetArg("-rpcuser", "")));
+        env.insert(QStringLiteral("PICKAXE_NODE_RPC_PASSWORD"),
+                   QString::fromStdString(gArgs.GetArg("-rpcpassword", "")));
+    } else {
+        const fs::path cookie = AbsPathForConfigVal(
+            fs::path(gArgs.GetArg("-rpccookiefile", ".cookie")));
+        if (fs::exists(cookie)) {
+            env.insert(QStringLiteral("PICKAXE_NODE_RPC_COOKIE"),
+                       GUIUtil::boostPathToQString(cookie));
+        }
+    }
+    // Pickaxe's update checks and downloads go through this node's proxy
+    // too (Pickaxe 0.0.8 and later read PICKAXE_PROXY).
+    if (!proxy->isEmpty()) {
+        env.insert(QStringLiteral("PICKAXE_PROXY"), *proxy);
     }
     // Pickaxe checks the host address against the session's network and
     // refuses to start on a mismatch, so a mainnet host fee stays on mainnet.
@@ -739,19 +753,12 @@ bool PickaxeLauncher::payoutAddress(QString &out) {
 }
 
 void PickaxeLauncher::fail(const QString &message) {
-    if (m_archive.isOpen()) {
-        m_archive.close();
-    }
-    if (m_archive.fileName().endsWith(QLatin1String(".part"))) {
-        QFile::remove(m_archive.fileName());
-    }
     finish();
     QMessageBox::warning(m_parent, tr("MINE"), message);
 }
 
 void PickaxeLauncher::finish() {
     m_busy = false;
-    m_abortReason.clear();
     if (m_progress) {
         m_progress->deleteLater();
         m_progress = nullptr;
