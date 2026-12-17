@@ -1,0 +1,112 @@
+name: Release
+
+# A pushed tag such as v29.0.0-dirty-5 builds Linux, Windows and macOS and
+# creates a draft release with the files, SHA256SUMS.txt and its keyless
+# Sigstore signature. Run it by hand to build the three platforms without a
+# release; the files are then kept as workflow artifacts.
+
+on:
+  push:
+    tags:
+      - 'v*-dirty-*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux
+            runner: ubuntu-22.04
+          - platform: win64
+            runner: ubuntu-24.04
+          - platform: macos-arm64
+            runner: macos-15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      # Caches saved by a tag run serve only reruns of that tag. A run by
+      # hand on the default branch fills the cache that every tag can use.
+      - name: Restore depends
+        id: depends-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            depends/built
+            depends/sources
+          key: depends-${{ matrix.platform }}-${{ matrix.runner }}-${{ hashFiles('depends/Makefile', 'depends/funcs.mk', 'depends/packages/**', 'depends/patches/**', 'depends/hosts/**', 'depends/builders/**') }}
+          restore-keys: depends-${{ matrix.platform }}-${{ matrix.runner }}-
+
+      - name: Install build tools
+        run: contrib/github/release-setup.sh "${{ matrix.platform }}"
+
+      - name: Build depends
+        run: contrib/github/release-build.sh depends "${{ matrix.platform }}"
+
+      # Saved before the main build, so a failure there keeps depends.
+      - name: Save depends
+        if: steps.depends-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            depends/built
+            depends/sources
+          key: ${{ steps.depends-cache.outputs.cache-primary-key }}
+
+      - name: Build
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: contrib/github/release-build.sh release "${{ matrix.platform }}" "bchn-dirty-${REF_NAME}"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-${{ matrix.platform }}
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    name: Draft the release
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: dist
+
+      - name: Write SHA256SUMS.txt
+        run: contrib/github/release-publish.sh sums dist
+
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Sign SHA256SUMS.txt with Cosign
+        run: cosign sign-blob dist/SHA256SUMS.txt --bundle dist/SHA256SUMS.txt.sigstore.json --yes
+
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: contrib/github/release-publish.sh draft dist
