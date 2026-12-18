@@ -21,6 +21,7 @@ class TransactionView;
 
 QT_BEGIN_NAMESPACE
 class QDialog;
+class QLabel;
 class QPushButton;
 QT_END_NAMESPACE
 
