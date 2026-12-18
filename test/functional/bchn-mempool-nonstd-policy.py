@@ -274,10 +274,14 @@ class NonStandardPolicyTest(BitcoinTestFramework):
         peer.wait_for_disconnect()
 
         self.log.info("A node relaying it does not get punished either")
-        node0.sendrawtransaction(ToHex(nonstd_b))
-        node0.sendrawtransaction(ToHex(standard))
-        # Never sync_mempools here: the non-standard one never arrives
-        wait_until(lambda: standard.hash in node1.getrawmempool())
+        # node1 receives the non-standard one from node0 and refuses it
+        with node1.assert_debug_log(
+                ['{} from peer='.format(nonstd_b.hash),
+                 'was not accepted: scriptpubkey'], timeout=10):
+            node0.sendrawtransaction(ToHex(nonstd_b))
+            node0.sendrawtransaction(ToHex(standard))
+            # Never sync_mempools here: the non-standard one never arrives
+            wait_until(lambda: standard.hash in node1.getrawmempool())
         assert nonstd_b.hash not in node1.getrawmempool()
         assert_equal(self.peer_info(node1, 'testnode-0')['banscore'], 0)
         assert_equal(self.peer_info(node0, 'testnode-1')['banscore'], 0)

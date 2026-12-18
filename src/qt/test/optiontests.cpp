@@ -233,12 +233,16 @@ void OptionTests::commandLinePolicyWins() {
 
 void OptionTests::commandLineWinsWithoutStoredKey() {
     gArgs.ForceSetArg("-permitnonstdscripts", "1");
+    // What init does with that option
+    StandardPolicy started = StandardPolicy::BchnDefaults();
+    started.permit_nonstd_scripts = true;
+    m_node.setStandardPolicy(started);
     OptionsModel model(m_node);
     QVERIFY(model.isOverridden(OptionsModel::PermitNonStdScripts));
     QVERIFY(model.getOverriddenByCommandLine().contains("-permitnonstdscripts=1"));
     QVERIFY(model.setData(model.index(OptionsModel::PermitNonStdScripts), false));
     QVERIFY(!QSettings().contains("fPermitNonStdScripts"));
-    QCOMPARE(m_node.getStandardPolicy().permit_nonstd_scripts, false);
+    QCOMPARE(m_node.getStandardPolicy().permit_nonstd_scripts, true);
 }
 
 void OptionTests::resetClearsPolicyKeys() {
@@ -257,7 +261,7 @@ void OptionTests::dialogPresetsApplyOnOk() {
     PolicyTab tab(dialog);
     QVERIFY(tab.complete());
 
-    // Regtest starts from the BCHN defaults
+    // Each test starts from the BCHN defaults (see ClearPolicyState)
     QVERIFY(tab.bchn->isChecked());
     QCOMPARE(tab.size->value(), 100000);
     QVERIFY(!tab.nonstd->isChecked());
