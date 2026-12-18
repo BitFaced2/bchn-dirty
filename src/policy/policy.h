@@ -44,7 +44,8 @@ static constexpr bool DEFAULT_GBT_CHECK_VALIDITY = true;
  */
 static constexpr bool DEFAULT_ALLOW_UNCONNECTED_MINING = false;
 /**
- * The maximum size for transactions we're willing to relay/mine.
+ * The BCHN default for the largest transaction we relay and mine (see StandardPolicy::max_tx_size for the limit that
+ * applies at run time). It still caps orphan transactions and the transactions the wallet builds.
  */
 static constexpr unsigned int MAX_STANDARD_TX_SIZE = 100000;
 
