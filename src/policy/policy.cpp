@@ -9,7 +9,6 @@
 
 #include <policy/policy.h>
 
-#include <chainparams.h>
 #include <chainparamsbase.h>
 #include <script/interpreter.h>
 #include <script/vm_limits.h>
@@ -44,9 +43,9 @@ StandardPolicyPreset DetectPreset(const StandardPolicy &policy) {
     return StandardPolicyPreset::Custom;
 }
 
-StandardPolicy DefaultStandardPolicy(const CChainParams &params) {
-    return params.NetworkIDString() == CBaseChainParams::REGTEST ? StandardPolicy::BchnDefaults()
-                                                                 : StandardPolicy::NonStandardFriendly();
+StandardPolicy DefaultStandardPolicy(const std::string &network_id) {
+    return network_id == CBaseChainParams::REGTEST ? StandardPolicy::BchnDefaults()
+                                                   : StandardPolicy::NonStandardFriendly();
 }
 
 StandardPolicy GetStandardPolicy() {

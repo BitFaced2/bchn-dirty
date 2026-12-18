@@ -1955,7 +1955,7 @@ bool AppInitParameterInteraction(Config &config) {
     }
 
     // The standardness policy starts from the network default and is stored once all options are parsed.
-    StandardPolicy standard_policy = DefaultStandardPolicy(chainparams);
+    StandardPolicy standard_policy = DefaultStandardPolicy(chainparams.NetworkIDString());
 
     // Feerate used to define dust.  Shouldn't be changed lightly as old
     // implementations may inadvertently create non-standard transactions.

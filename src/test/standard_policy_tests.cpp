@@ -116,9 +116,10 @@ BOOST_AUTO_TEST_CASE(detect_preset) {
 BOOST_AUTO_TEST_CASE(default_policy_per_network) {
     for (const auto &chain : {CBaseChainParams::MAIN, CBaseChainParams::TESTNET, CBaseChainParams::TESTNET4,
                               CBaseChainParams::SCALENET, CBaseChainParams::CHIPNET}) {
-        BOOST_CHECK(DefaultStandardPolicy(*CreateChainParams(chain)) == StandardPolicy::NonStandardFriendly());
+        BOOST_CHECK(DefaultStandardPolicy(CreateChainParams(chain)->NetworkIDString()) ==
+                    StandardPolicy::NonStandardFriendly());
     }
-    BOOST_CHECK(DefaultStandardPolicy(*CreateChainParams(CBaseChainParams::REGTEST)) ==
+    BOOST_CHECK(DefaultStandardPolicy(CreateChainParams(CBaseChainParams::REGTEST)->NetworkIDString()) ==
                 StandardPolicy::BchnDefaults());
 }
 

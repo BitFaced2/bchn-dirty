@@ -12,7 +12,6 @@
 
 #include <string>
 
-class CChainParams;
 class CCoinsViewCache;
 class CTransaction;
 class CTxIn;
@@ -179,8 +178,12 @@ enum class StandardPolicyPreset { NonStandardFriendly, BchnDefaults, Custom };
 
 StandardPolicyPreset DetectPreset(const StandardPolicy &policy);
 
-/** BchnDefaults() on regtest, NonStandardFriendly() on every other network. */
-StandardPolicy DefaultStandardPolicy(const CChainParams &params);
+/**
+ * BchnDefaults() on regtest, NonStandardFriendly() on every other network. network_id is the network as
+ * CChainParams::NetworkIDString() names it. It takes the name, not the CChainParams, so that policy does not depend on
+ * chainparams (chainparams -> protocol -> config -> policy would be a cycle).
+ */
+StandardPolicy DefaultStandardPolicy(const std::string &network_id);
 
 /** A copy of the current policy, taken under g_standard_policy_mutex. */
 StandardPolicy GetStandardPolicy();
