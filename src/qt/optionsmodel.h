@@ -8,10 +8,15 @@
 #include <amount.h>
 
 #include <QAbstractListModel>
+#include <QSet>
 
 namespace interfaces {
 class Node;
 }
+
+QT_BEGIN_NAMESPACE
+class QSettings;
+QT_END_NAMESPACE
 
 extern const char *DEFAULT_GUI_PROXY_HOST;
 static constexpr unsigned short DEFAULT_GUI_PROXY_PORT = 9050;
@@ -54,6 +59,11 @@ public:
         Listen,              // bool
         AllowLegacyP2PKH,    // bool
         AllowLegacyP2SH,     // bool
+        MaxStandardTxSize,   // int bytes
+        PermitNonStdScripts, // bool
+        PermitBareMultisig,  // bool
+        DataCarrierSize,     // int bytes
+        DustRelayFeePerKB,   // qint64 satoshis per kB
         OptionIDRowCount,    // Keep as final entry
     };
 
@@ -79,6 +89,10 @@ public:
     const QString &getOverriddenByCommandLine() {
         return strOverriddenByCommandLine;
     }
+    /** True when the command line or bitcoin.conf sets this option, so the
+     * GUI must not change it. Only the standardness policy options are
+     * tracked. */
+    bool isOverridden(OptionID id) const { return m_overridden.contains(id); }
 
     /* Restart flag helper */
     void setRestartRequired(bool fRequired);
@@ -101,6 +115,8 @@ private:
     bool fCoinControlFeatures;
     /* settings that were overridden by command-line */
     QString strOverriddenByCommandLine;
+    /* standardness policy options set by the command line or bitcoin.conf */
+    QSet<int> m_overridden;
 
     // Add option to list of GUI options overridden through command line/config
     // file
@@ -108,6 +124,12 @@ private:
 
     // Check settings version and upgrade default values if required
     void checkAndMigrate();
+
+    // Soft-set the standardness policy options from the stored settings and
+    // record the ones the command line or bitcoin.conf already sets
+    void initStandardPolicyOptions(QSettings &settings);
+    // Apply one standardness policy option to the node at once and store it
+    bool setStandardPolicyOption(OptionID id, const QVariant &value);
 Q_SIGNALS:
     void displayUnitChanged(int unit);
     void coinControlFeaturesChanged(bool);

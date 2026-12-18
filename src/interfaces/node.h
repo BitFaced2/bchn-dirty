@@ -33,6 +33,7 @@ class HTTPRPCRequestProcessor;
 class proxyType;
 class RPCServer;
 class RPCTimerInterface;
+struct StandardPolicy;
 class UniValue;
 
 namespace interfaces {
@@ -181,6 +182,13 @@ public:
 
     //! Get dust relay fee.
     virtual CFeeRate getDustRelayFee() = 0;
+
+    //! Get the standardness policy the node applies now.
+    virtual StandardPolicy getStandardPolicy() = 0;
+
+    //! Replace the standardness policy. It applies to the next transaction
+    //! the node checks; the mempool is not rechecked.
+    virtual void setStandardPolicy(const StandardPolicy &policy) = 0;
 
     //! Execute rpc command.
     virtual UniValue executeRpc(Config &config, const std::string &command,
