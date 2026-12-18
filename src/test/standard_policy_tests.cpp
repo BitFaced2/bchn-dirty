@@ -142,8 +142,18 @@ BOOST_AUTO_TEST_CASE(size_boundaries) {
     BOOST_CHECK(Check(MakeTxOfSize(100000), b, reason));
     BOOST_CHECK(!Check(MakeTxOfSize(100001), b, reason));
     BOOST_CHECK_EQUAL(reason, "tx-size");
-    // The friendly limit does not leak into the BCHN defaults.
+    // The friendly policy accepts what the BCHN defaults refuse.
     BOOST_CHECK(Check(MakeTxOfSize(100001), f, reason));
+
+    // A size that is neither preset value applies as set, whatever the other fields say.
+    for (const bool permit_nonstd : {false, true}) {
+        auto p = StandardPolicy::BchnDefaults();
+        p.max_tx_size = 300000;
+        p.permit_nonstd_scripts = permit_nonstd;
+        BOOST_CHECK(Check(MakeTxOfSize(300000), p, reason));
+        BOOST_CHECK(!Check(MakeTxOfSize(300001), p, reason));
+        BOOST_CHECK_EQUAL(reason, "tx-size");
+    }
 }
 
 BOOST_AUTO_TEST_CASE(nonstandard_output_script) {

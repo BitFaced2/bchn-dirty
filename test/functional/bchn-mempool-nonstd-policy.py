@@ -215,6 +215,16 @@ class NonStandardPolicyTest(BitcoinTestFramework):
         # The friendly node still accepts what the default node refuses
         self.check(node0, tx, True)
 
+        self.log.info("A size that is neither preset value applies as set")
+        at_limit = make_tx_of_size(node1, utxo, 300000)
+        over_limit = make_tx_of_size(node1, utxo, 300001)
+        for extra in ([], ['-permitnonstdscripts=1']):
+            self.restart_node(1, ['-maxstandardtxsize=300000'] + extra)
+            self.check(node1, at_limit, True)
+            self.check(node1, over_limit, False, '64: tx-size')
+        self.restart_node(1)
+        connect_nodes(node0, node1)
+
     def test_nonstandard_script(self):
         self.log.info("Non-standard output script: accepted by node0 only")
         tx = make_tx(self.utxos[1], [CTxOut(NONSTD_OUTPUT_SAT, NONSTD_SCRIPT)],
