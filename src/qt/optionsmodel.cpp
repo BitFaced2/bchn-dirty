@@ -14,10 +14,12 @@
 #include <mapport.h>
 #include <net.h>
 #include <netbase.h>
+#include <policy/policy.h>
 #include <qt/bitcoinunits.h>
 #include <qt/guiutil.h>
 #include <qt/intro.h>
 #include <txdb.h>       // for -dbcache defaults
+#include <util/moneystr.h>
 #include <validation.h> // For DEFAULT_SCRIPTCHECK_THREADS
 
 #include <QDebug>
@@ -28,6 +30,32 @@
 const char *DEFAULT_GUI_PROXY_HOST = "127.0.0.1";
 
 static const QString GetDefaultProxyAddress();
+
+namespace {
+struct PolicyOption {
+    OptionsModel::OptionID id;
+    const char *key; //!< QSettings key
+    const char *arg; //!< option it sets for the node
+};
+
+//! The standardness policy options, their QSettings keys and node options.
+const PolicyOption POLICY_OPTIONS[] = {
+    {OptionsModel::MaxStandardTxSize, "nMaxStandardTxSize", "-maxstandardtxsize"},
+    {OptionsModel::PermitNonStdScripts, "fPermitNonStdScripts", "-permitnonstdscripts"},
+    {OptionsModel::PermitBareMultisig, "fPermitBareMultisig", "-permitbaremultisig"},
+    {OptionsModel::DataCarrierSize, "nDataCarrierSize", "-datacarriersize"},
+    {OptionsModel::DustRelayFeePerKB, "nDustRelayFeePerKB", "-dustrelayfee"},
+};
+
+const PolicyOption *FindPolicyOption(OptionsModel::OptionID id) {
+    for (const PolicyOption &option : POLICY_OPTIONS) {
+        if (option.id == id) {
+            return &option;
+        }
+    }
+    return nullptr;
+}
+} // namespace
 
 OptionsModel::OptionsModel(interfaces::Node &node, QObject *parent,
                            bool resetSettings)
@@ -217,6 +245,9 @@ void OptionsModel::Init(bool resetSettings) {
         addOverriddenOption("-onion");
     }
 
+    // Standardness policy
+    initStandardPolicyOptions(settings);
+
     // Display
     if (!settings.contains("language")) {
         settings.setValue("language", "");
@@ -227,6 +258,32 @@ void OptionsModel::Init(bool resetSettings) {
     }
 
     language = settings.value("language").toString();
+}
+
+void OptionsModel::initStandardPolicyOptions(QSettings &settings) {
+    m_overridden.clear();
+    for (const PolicyOption &option : POLICY_OPTIONS) {
+        bool set_elsewhere;
+        if (!settings.contains(option.key)) {
+            // Nothing stored: set nothing, so the per-network default applies
+            set_elsewhere = gArgs.IsArgSet(option.arg);
+        } else if (option.id == PermitNonStdScripts ||
+                   option.id == PermitBareMultisig) {
+            set_elsewhere = !m_node.softSetBoolArg(
+                option.arg, settings.value(option.key).toBool());
+        } else if (option.id == DustRelayFeePerKB) {
+            const int64_t fee = settings.value(option.key).toLongLong();
+            set_elsewhere =
+                !m_node.softSetArg(option.arg, FormatMoney(fee * SATOSHI));
+        } else {
+            set_elsewhere = !m_node.softSetArg(
+                option.arg, settings.value(option.key).toString().toStdString());
+        }
+        if (set_elsewhere) {
+            addOverriddenOption(option.arg);
+            m_overridden.insert(option.id);
+        }
+    }
 }
 
 /**
@@ -378,6 +435,19 @@ QVariant OptionsModel::data(const QModelIndex &index, int role) const {
                 return settings.value("nThreadsScriptVerif");
             case Listen:
                 return settings.value("fListen");
+            // The standardness policy shows the value the node applies now
+            case MaxStandardTxSize:
+                return int(m_node.getStandardPolicy().max_tx_size);
+            case PermitNonStdScripts:
+                return m_node.getStandardPolicy().permit_nonstd_scripts;
+            case PermitBareMultisig:
+                return m_node.getStandardPolicy().permit_bare_multisig;
+            case DataCarrierSize:
+                return int(m_node.getStandardPolicy().max_datacarrier_bytes);
+            case DustRelayFeePerKB:
+                return qint64(
+                    m_node.getStandardPolicy().dust_relay_fee.GetFeePerK() /
+                    SATOSHI);
             default:
                 return QVariant();
         }
@@ -548,6 +618,14 @@ bool OptionsModel::setData(const QModelIndex &index, const QVariant &value,
                     setRestartRequired(true);
                 }
                 break;
+            case MaxStandardTxSize:
+            case PermitNonStdScripts:
+            case PermitBareMultisig:
+            case DataCarrierSize:
+            case DustRelayFeePerKB:
+                successful = setStandardPolicyOption(
+                    static_cast<OptionID>(index.row()), value);
+                break;
             default:
                 break;
         }
@@ -556,6 +634,71 @@ bool OptionsModel::setData(const QModelIndex &index, const QVariant &value,
     Q_EMIT dataChanged(index, index);
 
     return successful;
+}
+
+bool OptionsModel::setStandardPolicyOption(OptionID id,
+                                           const QVariant &value) {
+    // A value from the command line or bitcoin.conf wins over the GUI
+    if (isOverridden(id)) {
+        return true;
+    }
+    const PolicyOption *option = FindPolicyOption(id);
+    if (!option) {
+        return false;
+    }
+    const StandardPolicy current = m_node.getStandardPolicy();
+    StandardPolicy policy = current;
+    QVariant stored;
+    bool ok = true;
+    switch (id) {
+        case MaxStandardTxSize: {
+            const qlonglong size = value.toLongLong(&ok);
+            if (!ok || size < MIN_STANDARD_TX_SIZE_SETTING ||
+                size > MAX_STANDARD_TX_SIZE_SETTING) {
+                return false;
+            }
+            policy.max_tx_size = uint32_t(size);
+            stored = int(size);
+            break;
+        }
+        case PermitNonStdScripts:
+            policy.permit_nonstd_scripts = value.toBool();
+            stored = policy.permit_nonstd_scripts;
+            break;
+        case PermitBareMultisig:
+            policy.permit_bare_multisig = value.toBool();
+            stored = policy.permit_bare_multisig;
+            break;
+        case DataCarrierSize: {
+            const qlonglong size = value.toLongLong(&ok);
+            if (!ok || size < 0 || size > qlonglong(MAX_TX_SIZE)) {
+                return false;
+            }
+            policy.max_datacarrier_bytes = uint32_t(size);
+            stored = int(size);
+            break;
+        }
+        case DustRelayFeePerKB: {
+            const qlonglong fee = value.toLongLong(&ok);
+            // The node refuses to start with a dust fee of 0
+            if (!ok || fee < 1 || !MoneyRange(int64_t(fee) * SATOSHI)) {
+                return false;
+            }
+            policy.dust_relay_fee = CFeeRate(int64_t(fee) * SATOSHI);
+            stored = qint64(fee);
+            break;
+        }
+        default:
+            return false;
+    }
+    // The dialog submits every field on OK. Store only a real change, so an
+    // untouched field keeps following the per-network default.
+    if (policy == current) {
+        return true;
+    }
+    QSettings().setValue(option->key, stored);
+    m_node.setStandardPolicy(policy);
+    return true;
 }
 
 /** Updates current unit in memory, settings and emits

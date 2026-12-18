@@ -12,12 +12,14 @@
 
 #include <interfaces/node.h>
 #include <netbase.h>
+#include <policy/policy.h>
 #include <qt/bitcoinunits.h>
 #include <qt/guiutil.h>
 #include <qt/optionsmodel.h>
 #include <txdb.h>       // for -dbcache defaults
 #include <validation.h> // for MIN_DISK_SPACE_FOR_BLOCK_FILES
 
+#include <QButtonGroup>
 #include <QDataWidgetMapper>
 #include <QDir>
 #include <QIntValidator>
@@ -84,6 +86,34 @@ OptionsDialog::OptionsDialog(QWidget *parent, bool enableWallet)
             &QWidget::setEnabled);
     connect(ui->connectSocksTor, &QPushButton::toggled, this,
             &OptionsDialog::updateProxyValidationState);
+
+    /* Transaction policy elements init */
+    ui->maxStandardTxSize->setMinimum(MIN_STANDARD_TX_SIZE_SETTING);
+    ui->maxStandardTxSize->setMaximum(MAX_STANDARD_TX_SIZE_SETTING);
+    ui->dataCarrierSize->setMinimum(0);
+    ui->dataCarrierSize->setMaximum(MAX_TX_SIZE);
+    QButtonGroup *presets = new QButtonGroup(this);
+    presets->addButton(ui->presetFriendly);
+    presets->addButton(ui->presetBchn);
+    presets->addButton(ui->presetCustom);
+    // "Custom" only shows that the fields match no preset
+    ui->presetCustom->setAttribute(Qt::WA_TransparentForMouseEvents);
+    ui->presetCustom->setFocusPolicy(Qt::NoFocus);
+    connect(ui->presetFriendly, &QRadioButton::clicked, [this] {
+        applyPreset(StandardPolicyPreset::NonStandardFriendly);
+    });
+    connect(ui->presetBchn, &QRadioButton::clicked,
+            [this] { applyPreset(StandardPolicyPreset::BchnDefaults); });
+    for (QCheckBox *box : {ui->permitNonStdScripts, ui->permitBareMultisig}) {
+        connect(box, &QCheckBox::toggled, this,
+                &OptionsDialog::updatePresetRadios);
+    }
+    for (QSpinBox *box :
+         {ui->maxStandardTxSize, ui->dataCarrierSize, ui->dustRelayFee}) {
+        connect(box,
+                static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged),
+                this, &OptionsDialog::updatePresetRadios);
+    }
 
     /* Window elements init */
 #ifdef Q_OS_MAC
@@ -187,6 +217,32 @@ void OptionsDialog::setModel(OptionsModel *_model) {
         mapper->toFirst();
 
         updateDefaultProxyNets();
+
+        /* A transaction policy value from the command line or bitcoin.conf
+         * wins: show it, but do not let the user change it here */
+        const std::pair<QWidget *, std::pair<OptionsModel::OptionID,
+                                             const char *>>
+            policy_widgets[] = {
+                {ui->maxStandardTxSize,
+                 {OptionsModel::MaxStandardTxSize, "-maxstandardtxsize"}},
+                {ui->permitNonStdScripts,
+                 {OptionsModel::PermitNonStdScripts, "-permitnonstdscripts"}},
+                {ui->permitBareMultisig,
+                 {OptionsModel::PermitBareMultisig, "-permitbaremultisig"}},
+                {ui->dataCarrierSize,
+                 {OptionsModel::DataCarrierSize, "-datacarriersize"}},
+                {ui->dustRelayFee,
+                 {OptionsModel::DustRelayFeePerKB, "-dustrelayfee"}},
+            };
+        for (const auto &[widget, option] : policy_widgets) {
+            if (_model->isOverridden(option.first)) {
+                widget->setEnabled(false);
+                widget->setToolTip(
+                    tr("Set by %1 on the command line or in bitcoin.conf")
+                        .arg(option.second));
+            }
+        }
+        updatePresetRadios();
     }
 
     /* warn when one of the following settings changes by user action (placed
@@ -276,6 +332,15 @@ void OptionsDialog::setMapper() {
     }
     mapper->addMapping(ui->minimizeOnClose, OptionsModel::MinimizeOnClose);
 #endif
+
+    /* Transaction policy */
+    mapper->addMapping(ui->permitNonStdScripts,
+                       OptionsModel::PermitNonStdScripts);
+    mapper->addMapping(ui->maxStandardTxSize, OptionsModel::MaxStandardTxSize);
+    mapper->addMapping(ui->permitBareMultisig,
+                       OptionsModel::PermitBareMultisig);
+    mapper->addMapping(ui->dataCarrierSize, OptionsModel::DataCarrierSize);
+    mapper->addMapping(ui->dustRelayFee, OptionsModel::DustRelayFeePerKB);
 
     /* Display */
     mapper->addMapping(ui->lang, OptionsModel::Language);
@@ -423,6 +488,56 @@ void OptionsDialog::updateDefaultProxyNets() {
     (strProxy == strDefaultProxyGUI.toStdString())
         ? ui->proxyReachTor->setChecked(true)
         : ui->proxyReachTor->setChecked(false);
+}
+
+StandardPolicy OptionsDialog::policyFromWidgets() const {
+    return {uint32_t(ui->maxStandardTxSize->value()),
+            ui->permitNonStdScripts->isChecked(),
+            ui->permitBareMultisig->isChecked(),
+            uint32_t(ui->dataCarrierSize->value()),
+            CFeeRate(int64_t(ui->dustRelayFee->value()) * SATOSHI)};
+}
+
+void OptionsDialog::applyPreset(StandardPolicyPreset preset) {
+    if (preset == StandardPolicyPreset::Custom) {
+        return;
+    }
+    const StandardPolicy policy =
+        preset == StandardPolicyPreset::NonStandardFriendly
+            ? StandardPolicy::NonStandardFriendly()
+            : StandardPolicy::BchnDefaults();
+    // A field set on the command line or in bitcoin.conf keeps its value
+    if (ui->maxStandardTxSize->isEnabled()) {
+        ui->maxStandardTxSize->setValue(policy.max_tx_size);
+    }
+    if (ui->permitNonStdScripts->isEnabled()) {
+        ui->permitNonStdScripts->setChecked(policy.permit_nonstd_scripts);
+    }
+    if (ui->permitBareMultisig->isEnabled()) {
+        ui->permitBareMultisig->setChecked(policy.permit_bare_multisig);
+    }
+    if (ui->dataCarrierSize->isEnabled()) {
+        ui->dataCarrierSize->setValue(policy.max_datacarrier_bytes);
+    }
+    if (ui->dustRelayFee->isEnabled()) {
+        ui->dustRelayFee->setValue(
+            int(policy.dust_relay_fee.GetFeePerK() / SATOSHI));
+    }
+    updatePresetRadios();
+}
+
+void OptionsDialog::updatePresetRadios() {
+    switch (DetectPreset(policyFromWidgets())) {
+        case StandardPolicyPreset::NonStandardFriendly:
+            ui->presetFriendly->setChecked(true);
+            break;
+        case StandardPolicyPreset::BchnDefaults:
+            ui->presetBchn->setChecked(true);
+            break;
+        case StandardPolicyPreset::Custom:
+            ui->presetCustom->setChecked(true);
+            break;
+    }
 }
 
 ProxyAddressValidator::ProxyAddressValidator(QObject *parent)

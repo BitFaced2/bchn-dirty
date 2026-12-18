@@ -9,12 +9,54 @@
 
 #include <policy/policy.h>
 
+#include <chainparamsbase.h>
 #include <script/interpreter.h>
 #include <script/vm_limits.h>
+#include <sync.h>
 #include <tinyformat.h>
 #include <util/strencodings.h>
 #include <util/system.h>
 #include <validation.h>
+
+namespace {
+Mutex g_standard_policy_mutex;
+// Starts as the BCHN defaults so unit tests and tools that never run init see upstream behavior.
+StandardPolicy g_standard_policy GUARDED_BY(g_standard_policy_mutex) = StandardPolicy::BchnDefaults();
+} // namespace
+
+StandardPolicy StandardPolicy::NonStandardFriendly() {
+    return {MAX_STANDARD_TX_SIZE_SETTING, true, true, MAX_OP_RETURN_RELAY, CFeeRate(DUST_RELAY_TX_FEE)};
+}
+
+StandardPolicy StandardPolicy::BchnDefaults() {
+    return {MAX_STANDARD_TX_SIZE, false, DEFAULT_PERMIT_BAREMULTISIG, MAX_OP_RETURN_RELAY,
+            CFeeRate(DUST_RELAY_TX_FEE)};
+}
+
+StandardPolicyPreset DetectPreset(const StandardPolicy &policy) {
+    if (policy == StandardPolicy::NonStandardFriendly()) {
+        return StandardPolicyPreset::NonStandardFriendly;
+    }
+    if (policy == StandardPolicy::BchnDefaults()) {
+        return StandardPolicyPreset::BchnDefaults;
+    }
+    return StandardPolicyPreset::Custom;
+}
+
+StandardPolicy DefaultStandardPolicy(const std::string &network_id) {
+    return network_id == CBaseChainParams::REGTEST ? StandardPolicy::BchnDefaults()
+                                                   : StandardPolicy::NonStandardFriendly();
+}
+
+StandardPolicy GetStandardPolicy() {
+    LOCK(g_standard_policy_mutex);
+    return g_standard_policy;
+}
+
+void SetStandardPolicy(const StandardPolicy &policy) {
+    LOCK(g_standard_policy_mutex);
+    g_standard_policy = policy;
+}
 
 Amount GetDustThreshold(const CTxOut &txout, const CFeeRate &dustRelayFeeIn) {
     /**
@@ -62,6 +104,10 @@ bool IsStandard(const CScript &scriptPubKey, txnouttype &whichType, uint32_t fla
 }
 
 bool IsStandardTx(const CTransaction &tx, std::string &reason, uint32_t flags) {
+    return IsStandardTx(tx, reason, flags, GetStandardPolicy());
+}
+
+bool IsStandardTx(const CTransaction &tx, std::string &reason, uint32_t flags, const StandardPolicy &policy) {
     // Note that this standardness check may be safely removed after Upgrade9 activates since at that point nVersion
     // as 1 or 2 will be enforced via consensus, rather than relay policy.
     if (tx.nVersion > CTransaction::MAX_STANDARD_VERSION || tx.nVersion < CTransaction::MIN_STANDARD_VERSION) {
@@ -72,9 +118,9 @@ bool IsStandardTx(const CTransaction &tx, std::string &reason, uint32_t flags) {
     // Extremely large transactions with lots of inputs can cost the network
     // almost as much to process as they cost the sender in fees, because
     // computing signature hashes is O(ninputs*txsize). Limiting transactions
-    // to MAX_STANDARD_TX_SIZE mitigates CPU exhaustion attacks.
+    // to policy.max_tx_size mitigates CPU exhaustion attacks.
     uint32_t sz = tx.GetTotalSize();
-    if (sz > MAX_STANDARD_TX_SIZE) {
+    if (sz > policy.max_tx_size) {
         reason = "tx-size";
         return false;
     }
@@ -109,23 +155,23 @@ bool IsStandardTx(const CTransaction &tx, std::string &reason, uint32_t flags) {
             return false;
         }
 
-        if (!::IsStandard(txout.scriptPubKey, whichType, flags)) {
+        if (!::IsStandard(txout.scriptPubKey, whichType, flags) && !policy.permit_nonstd_scripts) {
             reason = "scriptpubkey";
             return false;
         }
 
         if (whichType == TX_NULL_DATA) {
             nDataSize += txout.scriptPubKey.size();
-        } else if ((whichType == TX_MULTISIG) && (!fIsBareMultisigStd)) {
+        } else if ((whichType == TX_MULTISIG) && (!policy.permit_bare_multisig)) {
             reason = "bare-multisig";
             return false;
-        } else if (IsDust(txout, ::dustRelayFee)) {
+        } else if (IsDust(txout, policy.dust_relay_fee)) {
             reason = "dust";
             return false;
         }
     }
 
-    if (nDataSize > nMaxDatacarrierBytes) {
+    if (nDataSize > policy.max_datacarrier_bytes) {
         reason = "oversize-op-return";
         return false;
     }
@@ -149,8 +195,12 @@ bool IsStandardTx(const CTransaction &tx, std::string &reason, uint32_t flags) {
  * expensive-to-check-upon-redemption script like:
  *   DUP CHECKSIG DROP ... repeated 100 times... OP_1
  */
-bool AreInputsStandard(const CTransaction &tx, const CCoinsViewCache &mapInputs,
-                       uint32_t flags) {
+bool AreInputsStandard(const CTransaction &tx, const CCoinsViewCache &mapInputs, uint32_t flags) {
+    return AreInputsStandard(tx, mapInputs, flags, GetStandardPolicy());
+}
+
+bool AreInputsStandard(const CTransaction &tx, const CCoinsViewCache &mapInputs, uint32_t flags,
+                       const StandardPolicy &policy) {
     if (tx.IsCoinBase()) {
         // Coinbases don't use vin normally.
         return true;
@@ -168,7 +218,7 @@ bool AreInputsStandard(const CTransaction &tx, const CCoinsViewCache &mapInputs,
 
         std::vector<std::vector<uint8_t>> vSolutions;
         txnouttype whichType = Solver(prev.scriptPubKey, vSolutions, flags);
-        if (whichType == TX_NONSTANDARD) {
+        if (whichType == TX_NONSTANDARD && !policy.permit_nonstd_scripts) {
             return false;
         }
     }
@@ -176,7 +226,6 @@ bool AreInputsStandard(const CTransaction &tx, const CCoinsViewCache &mapInputs,
     return true;
 }
 
-CFeeRate dustRelayFee = CFeeRate(DUST_RELAY_TX_FEE);
 uint32_t nBytesPerSigCheck = DEFAULT_BYTES_PER_SIGCHECK;
 
 int64_t GetVirtualTransactionSize(int64_t nSize, int64_t nSigChecks,

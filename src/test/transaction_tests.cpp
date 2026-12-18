@@ -665,7 +665,7 @@ BOOST_AUTO_TEST_CASE(test_IsStandard) {
     BOOST_CHECK(IsStandardTx(CTransaction(t), reason, flags));
 
     // Check dust with default relay fee:
-    Amount nDustThreshold = 3 * 182 * dustRelayFee.GetFeePerK() / 1000;
+    Amount nDustThreshold = 3 * 182 * GetStandardPolicy().dust_relay_fee.GetFeePerK() / 1000;
     BOOST_CHECK_EQUAL(nDustThreshold, 546 * SATOSHI);
     // dust:
     t.vout[0].nValue = nDustThreshold - SATOSHI;
@@ -676,14 +676,17 @@ BOOST_AUTO_TEST_CASE(test_IsStandard) {
 
     // Check dust with odd relay fee to verify rounding:
     // nDustThreshold = 182 * 1234 / 1000 * 3
-    dustRelayFee = CFeeRate(1234 * SATOSHI);
+    const StandardPolicy origPolicy = GetStandardPolicy();
+    StandardPolicy dustPolicy = origPolicy;
+    dustPolicy.dust_relay_fee = CFeeRate(1234 * SATOSHI);
+    SetStandardPolicy(dustPolicy);
     // dust:
     t.vout[0].nValue = (672 - 1) * SATOSHI;
     BOOST_CHECK(!IsStandardTx(CTransaction(t), reason, flags));
     // not dust:
     t.vout[0].nValue = 672 * SATOSHI;
     BOOST_CHECK(IsStandardTx(CTransaction(t), reason, flags));
-    dustRelayFee = CFeeRate(DUST_RELAY_TX_FEE);
+    SetStandardPolicy(origPolicy);
 
     t.vout[0].scriptPubKey = CScript() << OP_1;
     BOOST_CHECK(!IsStandardTx(CTransaction(t), reason, flags));
@@ -774,8 +777,10 @@ BOOST_AUTO_TEST_CASE(test_IsStandard) {
     /**
      * Check when a custom value is used for -datacarriersize .
      */
-    const auto nMaxDatacarrierBytesOrig = nMaxDatacarrierBytes;
-    nMaxDatacarrierBytes = 90;
+    const StandardPolicy origDatacarrierPolicy = GetStandardPolicy();
+    StandardPolicy datacarrierPolicy = origDatacarrierPolicy;
+    datacarrierPolicy.max_datacarrier_bytes = 90;
+    SetStandardPolicy(datacarrierPolicy);
 
     // Max user provided payload size is standard
     t.vout.resize(1);
@@ -823,13 +828,14 @@ BOOST_AUTO_TEST_CASE(test_IsStandard) {
     BOOST_CHECK(!IsStandardTx(CTransaction(t), reason, flags));
 
     // Verify -datacarriersize=0 rejects even the smallest possible OP_RETURN payload.
-    nMaxDatacarrierBytes = 0;
+    datacarrierPolicy.max_datacarrier_bytes = 0;
+    SetStandardPolicy(datacarrierPolicy);
     t.vout.resize(1);
     t.vout[0].scriptPubKey = CScript() << OP_RETURN;
     BOOST_CHECK(!IsStandardTx(CTransaction(t), reason, flags));
 
     // Clear custom configuration.
-    nMaxDatacarrierBytes = nMaxDatacarrierBytesOrig;
+    SetStandardPolicy(origDatacarrierPolicy);
     BOOST_CHECK(IsStandardTx(CTransaction(t), reason, flags));
 
     // Data payload can be encoded in any way...
@@ -903,8 +909,8 @@ BOOST_AUTO_TEST_CASE(test_IsStandard) {
     BOOST_CHECK(IsStandardTx(CTransaction(t), reason, flags));
 
     // Every OP_RETURN output script without data pushes is one byte long,
-    // so the maximum number of outputs will be nMaxDatacarrierBytes.
-    t.vout.resize(nMaxDatacarrierBytes + 1);
+    // so the maximum number of outputs will be max_datacarrier_bytes.
+    t.vout.resize(GetStandardPolicy().max_datacarrier_bytes + 1);
     for (auto& out : t.vout) {
         out.nValue = Amount::zero();
         out.scriptPubKey = CScript() << OP_RETURN;

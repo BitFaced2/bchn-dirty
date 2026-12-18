@@ -1786,7 +1786,7 @@ static UniValue getchaintips(const Config &config,
 
 UniValue::Object MempoolInfoToJSON(const Config &config, const CTxMemPool &pool) {
     UniValue::Object ret;
-    ret.reserve(9);
+    ret.reserve(12);
     ret.emplace_back("loaded", pool.IsLoaded());
     ret.emplace_back("size", pool.size());
     ret.emplace_back("bytes", pool.GetTotalTxSize());
@@ -1795,8 +1795,12 @@ UniValue::Object MempoolInfoToJSON(const Config &config, const CTxMemPool &pool)
     ret.emplace_back("maxmempool", maxmempool);
     ret.emplace_back("mempoolminfee", ValueFromAmount(std::max(pool.GetMinFee(maxmempool), ::minRelayTxFee).GetFeePerK()));
     ret.emplace_back("minrelaytxfee", ValueFromAmount(::minRelayTxFee.GetFeePerK()));
-    ret.emplace_back("permitbaremultisig", ::fIsBareMultisigStd);
-    ret.emplace_back("maxdatacarriersize", ::nMaxDatacarrierBytes);
+    const StandardPolicy policy = GetStandardPolicy();
+    ret.emplace_back("maxstandardtxsize", policy.max_tx_size);
+    ret.emplace_back("permitnonstdscripts", policy.permit_nonstd_scripts);
+    ret.emplace_back("permitbaremultisig", policy.permit_bare_multisig);
+    ret.emplace_back("maxdatacarriersize", policy.max_datacarrier_bytes);
+    ret.emplace_back("dustrelayfee", ValueFromAmount(policy.dust_relay_fee.GetFeePerK()));
     return ret;
 }
 
@@ -1823,8 +1827,11 @@ static UniValue getmempoolinfo(const Config &config,
             "minimum mempool fee\n"
             "  \"minrelaytxfee\": xxxxx       (numeric) Current minimum relay "
             "fee for transactions\n"
+            "  \"maxstandardtxsize\": xxxxx,  (numeric) Largest transaction in bytes the mempool accepts\n"
+            "  \"permitnonstdscripts\": true|false (boolean) True if the mempool accepts transactions with non-standard output scripts or spent outputs\n"
             "  \"permitbaremultisig\": true|false (boolean) True if the mempool accepts transactions with bare multisig outputs\n"
             "  \"maxdatacarriersize\": xxxxx, (numeric) Maximum total byte size of OP_RETURN scripts for any single mempool tx\n"
+            "  \"dustrelayfee\": xxxxx,       (numeric) Fee rate in " + CURRENCY_UNIT + "/kB that defines dust\n"
             "}\n"
             "\nExamples:\n" +
             HelpExampleCli("getmempoolinfo", "") +
@@ -2947,7 +2954,8 @@ static UniValue fillmempool(const Config &config, const JSONRPCRequest &request)
         }
     }
 
-    const size_t op_return_size = std::max<size_t>(3u, ::nMaxDatacarrierBytes) - 3;
+    const StandardPolicy policy = GetStandardPolicy();
+    const size_t op_return_size = std::max<size_t>(3u, policy.max_datacarrier_bytes) - 3;
     const CTxOut op_return(Amount::zero(), CScript() << OP_RETURN << std::vector<uint8_t>(op_return_size));
 
     CFeeRate last_fee_rate;
@@ -2987,7 +2995,7 @@ static UniValue fillmempool(const Config &config, const JSONRPCRequest &request)
                 continue;
             }
             out.nValue -= fee_per_output;
-            if (!MoneyRange(out.nValue) || IsDust(out, ::dustRelayFee)) {
+            if (!MoneyRange(out.nValue) || IsDust(out, policy.dust_relay_fee)) {
                 throw JSONRPCError(RPC_INTERNAL_ERROR, strprintf("Bad amount for txout: %s", out.nValue.ToString()));
             }
         }

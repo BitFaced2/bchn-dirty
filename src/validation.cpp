@@ -265,7 +265,6 @@ CBlockIndex *pindexBestHeader GUARDED_BY(cs_main) = nullptr;
 Mutex g_best_block_mutex;
 std::condition_variable g_best_block_cv;
 uint256 g_best_block;
-bool fIsBareMultisigStd = DEFAULT_PERMIT_BAREMULTISIG;
 bool fRequireStandard = true;
 bool fCheckBlockIndex = false;
 bool fCheckpointsEnabled = DEFAULT_CHECKPOINTS_ENABLED;
@@ -518,8 +517,11 @@ AcceptToMemoryPoolWorker(const Config &config, CTxMemPool &pool,
     const uint32_t scriptVerifyFlags = GetMemPoolScriptFlags(consensusParams, ::ChainActive().Tip(),
                                                              &nextBlockScriptVerifyFlags);
 
+    // One snapshot judges this whole transaction, even if the policy is changed while we work.
+    const StandardPolicy policy = GetStandardPolicy();
+
     // Rather not work on nonstandard transactions (unless -testnet)
-    if (std::string reason; fRequireStandard && !IsStandardTx(tx, reason, scriptVerifyFlags)) {
+    if (std::string reason; fRequireStandard && !IsStandardTx(tx, reason, scriptVerifyFlags, policy)) {
         return state.DoS(0, false, REJECT_NONSTANDARD, reason);
     }
 
@@ -664,7 +666,7 @@ AcceptToMemoryPoolWorker(const Config &config, CTxMemPool &pool,
 
         // Check for non-standard pay-to-script-hash in inputs
         if (fRequireStandard &&
-            !AreInputsStandard(tx, view, nextBlockScriptVerifyFlags)) {
+            !AreInputsStandard(tx, view, nextBlockScriptVerifyFlags, policy)) {
             return state.Invalid(false, REJECT_NONSTANDARD,
                                  "bad-txns-nonstandard-inputs");
         }

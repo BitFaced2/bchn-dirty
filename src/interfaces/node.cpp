@@ -233,7 +233,9 @@ namespace {
         }
         Amount getMaxTxFee() override { return ::maxTxFee; }
         CFeeRate estimateSmartFee() override { return g_mempool.estimateFee(); }
-        CFeeRate getDustRelayFee() override { return ::dustRelayFee; }
+        CFeeRate getDustRelayFee() override { return GetStandardPolicy().dust_relay_fee; }
+        StandardPolicy getStandardPolicy() override { return GetStandardPolicy(); }
+        void setStandardPolicy(const StandardPolicy &policy) override { SetStandardPolicy(policy); }
         UniValue executeRpc(Config &config, const std::string &command,
                             const UniValue &params,
                             const std::string &uri) override {

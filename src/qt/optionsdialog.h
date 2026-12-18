@@ -10,6 +10,8 @@
 
 class OptionsModel;
 class QValidatedLineEdit;
+struct StandardPolicy;
+enum class StandardPolicyPreset;
 
 QT_BEGIN_NAMESPACE
 class QDataWidgetMapper;
@@ -63,11 +65,17 @@ private Q_SLOTS:
     void updateProxyValidationState();
     /* query the networks, for which the default proxy is used */
     void updateDefaultProxyNets();
+    /* set the transaction policy fields to a preset's values */
+    void applyPreset(StandardPolicyPreset preset);
+    /* check the preset radio that matches the transaction policy fields */
+    void updatePresetRadios();
 
 Q_SIGNALS:
     void proxyIpChecks(QValidatedLineEdit *pUiProxyIp, int nProxyPort);
 
 private:
+    StandardPolicy policyFromWidgets() const;
+
     Ui::OptionsDialog *ui;
     OptionsModel *model;
     QDataWidgetMapper *mapper;

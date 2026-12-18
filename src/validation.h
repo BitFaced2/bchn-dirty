@@ -147,8 +147,6 @@ static constexpr int64_t DEFAULT_MAX_TIP_AGE = 24 * 60 * 60;
  */
 static constexpr int64_t MAX_FEE_ESTIMATION_TIP_AGE = 3 * 60 * 60;
 
-/** Default for -permitbaremultisig */
-static constexpr bool DEFAULT_PERMIT_BAREMULTISIG = true;
 static constexpr bool DEFAULT_CHECKPOINTS_ENABLED = true;
 // BCHN Dirty: the tx index defaults ON — the Qubes daemon reads arbitrary
 // transactions (explain_tx, payment provenance), and the async index
@@ -202,7 +200,6 @@ extern const std::string strMessageMagic;
 extern Mutex g_best_block_mutex;
 extern std::condition_variable g_best_block_cv;
 extern uint256 g_best_block;
-extern bool fIsBareMultisigStd;
 extern bool fRequireStandard;
 extern bool fCheckBlockIndex;
 extern bool fCheckpointsEnabled;

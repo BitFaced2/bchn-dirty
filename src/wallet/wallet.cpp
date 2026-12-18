@@ -2729,7 +2729,7 @@ bool CWallet::SelectCoinsMinConf(
 
         // Calculate cost of change
         Amount cost_of_change =
-            dustRelayFee.GetFee(coin_selection_params.change_spend_size) +
+            GetStandardPolicy().dust_relay_fee.GetFee(coin_selection_params.change_spend_size) +
             coin_selection_params.effective_fee.GetFee(
                 coin_selection_params.change_output_size);
 
@@ -3209,7 +3209,7 @@ CreateTransactionResult CWallet::CreateTransaction(
                 coin_selection_params.tx_noinputs_size +=
                     ::GetSerializeSize(txout, PROTOCOL_VERSION);
 
-                if (IsDust(txout, dustRelayFee)) {
+                if (IsDust(txout, GetStandardPolicy().dust_relay_fee)) {
                     if (recipient.fSubtractFeeFromAmount &&
                         nFeeRet > Amount::zero()) {
                         if (txout.nValue < Amount::zero()) {
@@ -3267,7 +3267,7 @@ CreateTransactionResult CWallet::CreateTransaction(
                 // Never create dust outputs; if we would, just add the dust to
                 // the fee.
                 // The nChange when BnB is used is always going to go to fees.
-                if (IsDust(newTxOut, dustRelayFee) || bnb_used) {
+                if (IsDust(newTxOut, GetStandardPolicy().dust_relay_fee) || bnb_used) {
                     nChangePosInOut = -1;
                     nFeeRet += nChange;
                 } else {
@@ -3333,7 +3333,7 @@ CreateTransactionResult CWallet::CreateTransaction(
                     Amount fee_needed_with_change = GetMinimumFee(
                         *this, tx_size_with_change, coinControl, g_mempool);
                     Amount minimum_value_for_change =
-                        GetDustThreshold(change_prototype_txout, dustRelayFee);
+                        GetDustThreshold(change_prototype_txout, GetStandardPolicy().dust_relay_fee);
                     if (nFeeRet >=
                         fee_needed_with_change + minimum_value_for_change) {
                         pick_new_inputs = false;

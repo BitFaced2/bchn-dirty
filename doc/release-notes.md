@@ -24,6 +24,47 @@ May 15, 2026.
 Users who are running v28.0.1 or older are urged to upgrade to v29.0.0 in order to maintain compatibility with the
 network.
 
+## BCHN Dirty: transaction policy
+
+BCHN Dirty now relays and mines non-standard transactions by default. This changes the default standardness policy on
+mainnet.
+
+- New defaults per network:
+  - On mainnet, chipnet, testnet3, testnet4 and scalenet the node uses the "Non-standard friendly" policy: transactions
+    up to 1,000,000 bytes, and output scripts and spent outputs of any type.
+  - On regtest the node keeps the BCHN defaults: transactions up to 100,000 bytes and standard script types only, so
+    the inherited functional tests keep their meaning.
+  - Both policies allow 223 bytes of OP_RETURN data per transaction, use a dust fee rate of 1,000 sat/kB and allow bare
+    multisig outputs.
+  - testnet3 and scalenet still do not require standard transactions at all unless `-acceptnonstdtxn=0` is given, so
+    these settings have no effect there by default.
+- New options:
+  - `-maxstandardtxsize=<n>` sets the largest transaction the node relays and mines, from 100000 to 1000000 bytes. A
+    value outside that range stops the node at startup with an error.
+  - `-permitnonstdscripts` relays and mines transactions whose output scripts or spent outputs are not of a standard
+    type.
+  - `-datacarriersize`, `-dustrelayfee` and `-permitbaremultisig` are no longer debug options and now appear in the
+    normal help.
+- `getmempoolinfo` now also reports `maxstandardtxsize`, `permitnonstdscripts` and `dustrelayfee`.
+- A new "Transaction policy" tab in Settings, Options edits these five settings while the node runs:
+  - The presets "Non-standard friendly" and "BCHN defaults" fill in every field in one click. "Custom" shows that the
+    values match neither preset.
+  - A change applies when OK is pressed. No restart is needed. A transaction that peers announced and this node
+    refused before the change is not requested from peers again until the next block.
+  - A value given on the command line or in `bitcoin.conf` wins over the tab. Its field is disabled and the option is
+    listed with the other overridden options.
+  - "Reset Options" returns every field to the default of the network.
+- Fixed under every policy, and not on the tab: the minimum relay fee, the mempool size and its rising minimum fee,
+  the standard script verification flags, the script cost limits, and fees by virtual size. Version 1 and 2 only,
+  push-only scriptSig, the scriptSig size limit and tokens before their activation are checked under every policy.
+- Orphan transactions are still limited to 100,000 bytes, and the wallet still builds transactions of at most 100,000
+  bytes.
+- A peer that sends a transaction this node refuses as non-standard is not penalized. Non-standard transactions reach
+  miners only through other nodes that accept them.
+- With non-standard scripts allowed, data can also travel in non-standard output scripts, including scripts that start
+  with OP_RETURN but are not push-only. The OP_RETURN size setting limits only standard data outputs.
+- `-acceptnonstdtxn` is unchanged. It still turns off every standardness check, and it is still refused on mainnet.
+
 ## Network changes
 
 - It's now possible to limit total bandwidth usage of the peer-to-peer network, on a per-peer basis. The CLI & conf
