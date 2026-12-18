@@ -27,6 +27,8 @@ private Q_SLOTS:
     void commandLinePolicyWins();
     void commandLineWinsWithoutStoredKey();
     void resetClearsPolicyKeys();
+    void dialogPresetsApplyOnOk();
+    void dialogKeepsOverriddenField();
 
 private:
     interfaces::Node &m_node;

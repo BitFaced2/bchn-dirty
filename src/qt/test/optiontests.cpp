@@ -7,11 +7,17 @@
 #include <amount.h>
 #include <interfaces/node.h>
 #include <policy/policy.h>
+#include <qt/optionsdialog.h>
 #include <qt/optionsmodel.h>
 #include <util/moneystr.h>
 #include <util/system.h>
 
+#include <QCheckBox>
+#include <QLabel>
+#include <QPushButton>
+#include <QRadioButton>
 #include <QSettings>
+#include <QSpinBox>
 #include <QTest>
 
 namespace {
@@ -36,6 +42,32 @@ void ClearPolicyState() {
     }
     SetStandardPolicy(StandardPolicy::BchnDefaults());
 }
+
+//! The Transaction policy tab of an OptionsDialog, found by widget name.
+struct PolicyTab {
+    explicit PolicyTab(OptionsDialog &dialog)
+        : friendly(dialog.findChild<QRadioButton *>("presetFriendly")),
+          bchn(dialog.findChild<QRadioButton *>("presetBchn")),
+          custom(dialog.findChild<QRadioButton *>("presetCustom")),
+          nonstd(dialog.findChild<QCheckBox *>("permitNonStdScripts")),
+          size(dialog.findChild<QSpinBox *>("maxStandardTxSize")),
+          multisig(dialog.findChild<QCheckBox *>("permitBareMultisig")),
+          data(dialog.findChild<QSpinBox *>("dataCarrierSize")),
+          dust(dialog.findChild<QSpinBox *>("dustRelayFee")),
+          ok(dialog.findChild<QPushButton *>("okButton")),
+          overridden(dialog.findChild<QLabel *>("overriddenByCommandLineLabel")) {}
+    bool complete() const {
+        return friendly && bchn && custom && nonstd && size && multisig &&
+               data && dust && ok && overridden;
+    }
+    QRadioButton *friendly, *bchn, *custom;
+    QCheckBox *nonstd;
+    QSpinBox *size;
+    QCheckBox *multisig;
+    QSpinBox *data, *dust;
+    QPushButton *ok;
+    QLabel *overridden;
+};
 
 void StoreAllPolicyKeys() {
     QSettings settings;
@@ -216,4 +248,91 @@ void OptionTests::resetClearsPolicyKeys() {
     for (const char *key : POLICY_KEYS) {
         QVERIFY(!QSettings().contains(key));
     }
+}
+
+void OptionTests::dialogPresetsApplyOnOk() {
+    OptionsModel model(m_node);
+    OptionsDialog dialog(nullptr, /* enableWallet */ false);
+    dialog.setModel(&model);
+    PolicyTab tab(dialog);
+    QVERIFY(tab.complete());
+
+    // Regtest starts from the BCHN defaults
+    QVERIFY(tab.bchn->isChecked());
+    QCOMPARE(tab.size->value(), 100000);
+    QVERIFY(!tab.nonstd->isChecked());
+    QCOMPARE(tab.size->minimum(), 100000);
+    QCOMPARE(tab.size->maximum(), 1000000);
+    QCOMPARE(tab.data->minimum(), 0);
+    QCOMPARE(tab.data->maximum(), 1000000);
+    QCOMPARE(tab.dust->minimum(), 1);
+    QCOMPARE(tab.dust->maximum(), 100000);
+
+    tab.friendly->click();
+    QVERIFY(tab.friendly->isChecked());
+    QCOMPARE(tab.size->value(), 1000000);
+    QVERIFY(tab.nonstd->isChecked());
+    QVERIFY(tab.multisig->isChecked());
+    QCOMPARE(tab.data->value(), 223);
+    QCOMPARE(tab.dust->value(), 1000);
+    // Nothing reaches the node before OK
+    QVERIFY(m_node.getStandardPolicy() == StandardPolicy::BchnDefaults());
+    tab.ok->click();
+    QVERIFY(m_node.getStandardPolicy() == StandardPolicy::NonStandardFriendly());
+
+    // A value that matches no preset checks "Custom"
+    OptionsDialog dialog2(nullptr, false);
+    dialog2.setModel(&model);
+    PolicyTab tab2(dialog2);
+    QVERIFY(tab2.complete());
+    QVERIFY(tab2.friendly->isChecked());
+    tab2.data->setValue(80);
+    QVERIFY(tab2.custom->isChecked());
+    tab2.data->setValue(223);
+    QVERIFY(tab2.friendly->isChecked());
+    tab2.data->setValue(80);
+    tab2.ok->click();
+    QCOMPARE(m_node.getStandardPolicy().max_datacarrier_bytes, 80u);
+    QCOMPARE(m_node.getStandardPolicy().max_tx_size, 1000000u);
+
+    // "BCHN defaults" brings every field back
+    OptionsDialog dialog3(nullptr, false);
+    dialog3.setModel(&model);
+    PolicyTab tab3(dialog3);
+    QVERIFY(tab3.complete());
+    QVERIFY(tab3.custom->isChecked());
+    tab3.bchn->click();
+    QVERIFY(tab3.bchn->isChecked());
+    tab3.ok->click();
+    QVERIFY(m_node.getStandardPolicy() == StandardPolicy::BchnDefaults());
+}
+
+void OptionTests::dialogKeepsOverriddenField() {
+    gArgs.ForceSetArg("-maxstandardtxsize", "300000");
+    // What init does with that option
+    StandardPolicy started = StandardPolicy::BchnDefaults();
+    started.max_tx_size = 300000;
+    m_node.setStandardPolicy(started);
+
+    OptionsModel model(m_node);
+    OptionsDialog dialog(nullptr, false);
+    dialog.setModel(&model);
+    PolicyTab tab(dialog);
+    QVERIFY(tab.complete());
+    QVERIFY(!tab.size->isEnabled());
+    QCOMPARE(tab.size->value(), 300000);
+    QVERIFY(tab.size->toolTip().contains("-maxstandardtxsize"));
+    QVERIFY(tab.overridden->text().contains("-maxstandardtxsize=300000"));
+    QVERIFY(tab.nonstd->isEnabled());
+    QVERIFY(tab.custom->isChecked());
+
+    // A preset changes the other fields only
+    tab.friendly->click();
+    QCOMPARE(tab.size->value(), 300000);
+    QVERIFY(tab.nonstd->isChecked());
+    QVERIFY(tab.custom->isChecked());
+    tab.ok->click();
+    QCOMPARE(m_node.getStandardPolicy().max_tx_size, 300000u);
+    QVERIFY(m_node.getStandardPolicy().permit_nonstd_scripts);
+    QVERIFY(!QSettings().contains("nMaxStandardTxSize"));
 }
