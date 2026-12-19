@@ -137,6 +137,8 @@ private:
     class CustomTitleBar *m_titleBar = nullptr;
     /** Starts Pickaxe for the MINE button and the Window menu. */
     class PickaxeLauncher *m_pickaxe = nullptr;
+    /** The P2Pool service of Pickaxe, run with the node (Mining tab). */
+    class PickaxeService *m_pickaxe_service = nullptr;
     QFrame *m_frameBlocks = nullptr;
     bool m_networkStatusInstalled = false;
     // Full-screen block-count viewer: double-click the cockpit panel to

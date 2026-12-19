@@ -9,6 +9,7 @@
 #include <QValidator>
 
 class OptionsModel;
+class PickaxeService;
 class QValidatedLineEdit;
 struct StandardPolicy;
 enum class StandardPolicyPreset;
@@ -47,6 +48,8 @@ public:
     void setModel(OptionsModel *model);
     void setMapper();
     void setCurrentTab(OptionsDialog::Tab tab);
+    /** The P2Pool service the Mining tab starts and stops. */
+    void setPickaxeService(PickaxeService *service);
 
 private Q_SLOTS:
     /* set OK button state (enabled / disabled) */
@@ -69,6 +72,12 @@ private Q_SLOTS:
     void applyPreset(StandardPolicyPreset preset);
     /* check the preset radio that matches the transaction policy fields */
     void updatePresetRadios();
+    /* show the state of the P2Pool service on the Mining tab */
+    void updateMiningTab();
+    /* start or stop the P2Pool service, and keep the choice */
+    void runP2PoolClicked(bool checked);
+    /* turn the updates of Pickaxe and P2Pool on or off */
+    void autoUpdatePickaxeClicked(bool checked);
 
 Q_SIGNALS:
     void proxyIpChecks(QValidatedLineEdit *pUiProxyIp, int nProxyPort);
@@ -79,4 +88,5 @@ private:
     Ui::OptionsDialog *ui;
     OptionsModel *model;
     QDataWidgetMapper *mapper;
+    PickaxeService *m_pickaxe_service{nullptr};
 };

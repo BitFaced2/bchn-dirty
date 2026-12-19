@@ -3,9 +3,13 @@
 
 #include <qt/test/pickaxeservicetests.h>
 
+#include <chainparams.h>
+#include <qt/optionsdialog.h>
 #include <qt/pickaxelauncher.h>
 #include <qt/pickaxeservice.h>
 
+#include <QCheckBox>
+#include <QLabel>
 #include <QTest>
 
 #include <chrono>
@@ -160,4 +164,21 @@ void PickaxeServiceTests::statusText() {
     status.state = "starting";
     QCOMPARE(PickaxeStatusText(status),
              QString("P2Pool not installed yet, starting. Pickaxe 0.0.9."));
+}
+
+void PickaxeServiceTests::serviceNotOfferedOffNetwork() {
+    SelectParams(CBaseChainParams::REGTEST);
+    QCOMPARE(PickaxeLauncher::network(), QString());
+    OptionsDialog dialog(nullptr, /* enableWallet */ false);
+    QCheckBox *run = dialog.findChild<QCheckBox *>("runP2Pool");
+    QCheckBox *update = dialog.findChild<QCheckBox *>("autoUpdatePickaxe");
+    QLabel *status = dialog.findChild<QLabel *>("p2poolStatus");
+    QVERIFY(run && update && status);
+    QVERIFY(!run->isEnabled());
+    QCOMPARE(run->toolTip(), QString("Pickaxe mines on mainnet and Chipnet only"));
+    QVERIFY(!update->isEnabled());
+    QCOMPARE(status->text(), QString("Pickaxe mines on mainnet and Chipnet only"));
+    // Still not offered with a service to start.
+    dialog.setPickaxeService(nullptr);
+    QVERIFY(!run->isEnabled());
 }

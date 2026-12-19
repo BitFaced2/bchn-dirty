@@ -16,15 +16,20 @@
 #include <qt/bitcoinunits.h>
 #include <qt/guiutil.h>
 #include <qt/optionsmodel.h>
+#include <qt/pickaxelauncher.h>
+#include <qt/pickaxeservice.h>
 #include <txdb.h>       // for -dbcache defaults
 #include <validation.h> // for MIN_DISK_SPACE_FOR_BLOCK_FILES
 
+#include <QApplication>
 #include <QButtonGroup>
 #include <QDataWidgetMapper>
 #include <QDir>
+#include <QFileInfo>
 #include <QIntValidator>
 #include <QLocale>
 #include <QMessageBox>
+#include <QProcess>
 #include <QSettings>
 #include <QSystemTrayIcon>
 #include <QTimer>
@@ -114,6 +119,20 @@ OptionsDialog::OptionsDialog(QWidget *parent, bool enableWallet)
                 static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged),
                 this, &OptionsDialog::updatePresetRadios);
     }
+
+    /* Mining elements init: these apply at once, not on OK */
+    {
+        QSettings settings;
+        ui->runP2Pool->setChecked(
+            settings.value(PICKAXE_RUN_P2POOL_KEY, false).toBool());
+        ui->autoUpdatePickaxe->setChecked(
+            settings.value(PICKAXE_AUTO_UPDATE_KEY, true).toBool());
+    }
+    connect(ui->runP2Pool, &QCheckBox::clicked, this,
+            &OptionsDialog::runP2PoolClicked);
+    connect(ui->autoUpdatePickaxe, &QCheckBox::clicked, this,
+            &OptionsDialog::autoUpdatePickaxeClicked);
+    updateMiningTab();
 
     /* Window elements init */
 #ifdef Q_OS_MAC
@@ -554,4 +573,128 @@ QValidator::State ProxyAddressValidator::validate(QString &input,
     }
 
     return QValidator::Invalid;
+}
+
+void OptionsDialog::setPickaxeService(PickaxeService *service) {
+    if (m_pickaxe_service) {
+        disconnect(m_pickaxe_service, nullptr, this, nullptr);
+    }
+    m_pickaxe_service = service;
+    if (service) {
+        connect(service, &PickaxeService::statusChanged, this,
+                &OptionsDialog::updateMiningTab);
+    }
+    updateMiningTab();
+}
+
+void OptionsDialog::updateMiningTab() {
+    if (PickaxeLauncher::network().isEmpty()) {
+        const QString reason = tr("Pickaxe mines on mainnet and Chipnet only");
+        ui->runP2Pool->setEnabled(false);
+        ui->runP2Pool->setToolTip(reason);
+        ui->autoUpdatePickaxe->setEnabled(false);
+        ui->p2poolStatus->setText(reason);
+        return;
+    }
+    ui->runP2Pool->setEnabled(m_pickaxe_service != nullptr);
+    if (!m_pickaxe_service) {
+        ui->autoUpdatePickaxe->setEnabled(false);
+        return;
+    }
+    ui->autoUpdatePickaxe->setEnabled(
+        !m_pickaxe_service->launcher().installedExecutable().isEmpty());
+    const std::optional<PickaxeStatus> status = m_pickaxe_service->lastStatus();
+    if (m_pickaxe_service->running()) {
+        if (status) {
+            ui->autoUpdatePickaxe->setChecked(status->auto_update);
+        }
+        ui->p2poolStatus->setText(status ? PickaxeStatusText(*status)
+                                         : tr("Starting..."));
+        return;
+    }
+    const QString note = m_pickaxe_service->note();
+    ui->p2poolStatus->setText(note.isEmpty() ? tr("Not running.") : note);
+}
+
+void OptionsDialog::runP2PoolClicked(bool checked) {
+    QSettings().setValue(PICKAXE_RUN_P2POOL_KEY, checked);
+    if (!m_pickaxe_service) {
+        return;
+    }
+    if (checked) {
+        m_pickaxe_service->start();
+    } else {
+        // Up to 15 s while P2Pool stops.
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        m_pickaxe_service->stop();
+        QApplication::restoreOverrideCursor();
+    }
+    updateMiningTab();
+}
+
+void OptionsDialog::autoUpdatePickaxeClicked(bool checked) {
+    const QString executable =
+        m_pickaxe_service ? m_pickaxe_service->launcher().installedExecutable()
+                          : QString();
+    if (executable.isEmpty()) {
+        ui->autoUpdatePickaxe->setChecked(!checked);
+        return;
+    }
+    // Contracts C2: one checkbox for both settings of Pickaxe. --no-tui:
+    // started without a terminal on a Linux desktop, Pickaxe would otherwise
+    // open one to run the command in.
+    const auto set = [&executable](const QString &what, bool on,
+                                   QString &error) {
+        const QStringList args{what,
+                               QStringLiteral("set"),
+                               QStringLiteral("--auto-update"),
+                               on ? QStringLiteral("on") : QStringLiteral("off"),
+                               QStringLiteral("--no-tui")};
+        QProcess process;
+        process.setProgram(executable);
+        process.setArguments(args);
+        process.setWorkingDirectory(QFileInfo(executable).absolutePath());
+        process.start();
+        process.closeWriteChannel();
+        const bool finished = process.waitForFinished(30000);
+        if (finished && process.exitStatus() == QProcess::NormalExit &&
+            process.exitCode() == 0) {
+            return true;
+        }
+        QString reason =
+            QString::fromLocal8Bit(process.readAllStandardError()).trimmed();
+        if (!finished && process.state() != QProcess::NotRunning) {
+            process.kill();
+            process.waitForFinished(1000);
+            reason = tr("It did not finish within 30 seconds.");
+        } else if (reason.isEmpty()) {
+            reason = process.errorString();
+        }
+        error = tr("%1 failed: %2")
+                    .arg(QFileInfo(executable).fileName() + QLatin1Char(' ') +
+                             args.join(QLatin1Char(' ')),
+                         reason);
+        return false;
+    };
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    QString error;
+    const QStringList settings{QStringLiteral("p2pool"), QStringLiteral("update")};
+    int done = 0;
+    while (done < settings.size() && set(settings[done], checked, error)) {
+        ++done;
+    }
+    if (!error.isEmpty()) {
+        // Put back what was changed, so the two settings stay together.
+        QString ignored;
+        for (int i = 0; i < done; ++i) {
+            set(settings[i], !checked, ignored);
+        }
+    }
+    QApplication::restoreOverrideCursor();
+    if (!error.isEmpty()) {
+        ui->autoUpdatePickaxe->setChecked(!checked);
+        QMessageBox::warning(this, tr("Mining"), error);
+        return;
+    }
+    QSettings().setValue(PICKAXE_AUTO_UPDATE_KEY, checked);
 }

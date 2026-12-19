@@ -28,6 +28,7 @@
 #include <qt/optionsdialog.h>
 #include <qt/optionsmodel.h>
 #include <qt/pickaxelauncher.h>
+#include <qt/pickaxeservice.h>
 #include <qt/platformstyle.h>
 #include <qt/rpcconsole.h>
 #include <qt/titlebar.h>
@@ -738,6 +739,7 @@ void BitcoinGUI::createMenuBar() {
     };
 #endif
     m_pickaxe = new PickaxeLauncher(this, m_node, std::move(walletName));
+    m_pickaxe_service = new PickaxeService(this, *m_pickaxe);
     window_menu->addSeparator();
     QAction *mine_action = window_menu->addAction(tr("&Mine with Pickaxe..."));
     mine_action->setStatusTip(
@@ -929,7 +931,23 @@ void BitcoinGUI::setClientModel(ClientModel *_clientModel) {
             // value in the model.
             setTrayIconVisible(optionsModel->getHideTrayIcon());
         }
+
+        // BCHN Dirty: the P2Pool service of Pickaxe runs with the node when
+        // the Mining tab says so. It starts once this window shows, so that
+        // any question it asks is not hidden behind the splash screen.
+        if (m_pickaxe_service &&
+            QSettings().value(PICKAXE_RUN_P2POOL_KEY, false).toBool()) {
+            QTimer::singleShot(0, m_pickaxe_service, [this] {
+                if (clientModel) {
+                    m_pickaxe_service->start();
+                }
+            });
+        }
     } else {
+        // BCHN Dirty: the P2Pool service stops with the node.
+        if (m_pickaxe_service) {
+            m_pickaxe_service->stop();
+        }
         // Disable possibility to show main window via action
         toggleHideAction->setEnabled(false);
         if (trayIconMenu) {
@@ -1304,6 +1322,7 @@ void BitcoinGUI::openOptionsDialogWithTab(OptionsDialog::Tab tab) {
     OptionsDialog dlg(this, enableWallet);
     dlg.setCurrentTab(tab);
     dlg.setModel(clientModel->getOptionsModel());
+    dlg.setPickaxeService(m_pickaxe_service);
     dlg.exec();
 }
 
