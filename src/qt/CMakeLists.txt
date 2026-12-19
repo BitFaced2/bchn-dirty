@@ -92,6 +92,7 @@ add_library(bitcoin-qt-base
 	intro.cpp
 	modaloverlay.cpp
 	networkstyle.cpp
+	nodechooser.cpp
 	notificator.cpp
 	optionsdialog.cpp
 	optionsmodel.cpp

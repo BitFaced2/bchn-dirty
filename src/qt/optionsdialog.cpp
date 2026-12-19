@@ -15,6 +15,7 @@
 #include <policy/policy.h>
 #include <qt/bitcoinunits.h>
 #include <qt/guiutil.h>
+#include <qt/nodechooser.h>
 #include <qt/optionsmodel.h>
 #include <qt/pickaxelauncher.h>
 #include <qt/pickaxeservice.h>
@@ -31,6 +32,7 @@
 #include <QMessageBox>
 #include <QProcess>
 #include <QSettings>
+#include <QStandardItemModel>
 #include <QSystemTrayIcon>
 #include <QTimer>
 
@@ -57,6 +59,30 @@ OptionsDialog::OptionsDialog(QWidget *parent, bool enableWallet)
     ui->pruneSize->setEnabled(false);
     connect(ui->prune, &QPushButton::toggled, ui->pruneSize,
             &QWidget::setEnabled);
+
+    /* The node, chosen before it starts (qt/nodechooser.h). Shown here, and
+     * read only while one node alone can run. */
+    ui->nodeImplementation->setToolTip(
+        ui->nodeImplementation->toolTip().arg(PACKAGE_NAME));
+    ui->nodeImplementation->addItem(tr("Bitcoin Cash Node (BCHN)"),
+                                    QString::fromLatin1(NodeChoice::BCHN));
+    ui->nodeImplementation->addItem(tr("Knuth (Coming soon)"),
+                                    QString::fromLatin1(NodeChoice::KNUTH));
+    int runnable = 0;
+    if (auto *items = qobject_cast<QStandardItemModel *>(
+            ui->nodeImplementation->model())) {
+        for (int row = 0; row < ui->nodeImplementation->count(); ++row) {
+            const bool available = NodeChoice::IsAvailable(
+                ui->nodeImplementation->itemData(row).toString());
+            items->item(row)->setEnabled(available);
+            if (available) {
+                ++runnable;
+            }
+        }
+    }
+    ui->nodeImplementation->setCurrentIndex(
+        ui->nodeImplementation->findData(NodeChoice::Current()));
+    ui->nodeImplementation->setEnabled(runnable > 1);
 
 /* Network elements init */
 #ifndef USE_UPNP
