@@ -24,6 +24,7 @@
 #include <qt/guiutil.h>
 #include <qt/intro.h>
 #include <qt/networkstyle.h>
+#include <qt/nodechooser.h>
 #include <qt/optionsmodel.h>
 #include <qt/platformstyle.h>
 #include <qt/splashscreen.h>
@@ -642,6 +643,12 @@ int GuiMain(int argc, char *argv[]) {
     /// 5. Now that settings and translations are available, ask user for data
     /// directory. User language is set up: pick a data directory.
     if (!Intro::pickDataDirectory(*node)) {
+        return EXIT_SUCCESS;
+    }
+
+    /// 5b. BCHN Dirty: ask once which node to run. No node starts before
+    /// the user chooses; only Bitcoin Cash Node can be chosen for now.
+    if (!NodeChooserDialog::pick()) {
         return EXIT_SUCCESS;
     }
 

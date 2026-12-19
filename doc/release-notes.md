@@ -65,6 +65,31 @@ mainnet.
   with OP_RETURN but are not push-only. The OP_RETURN size setting limits only standard data outputs.
 - `-acceptnonstdtxn` is unchanged. It still turns off every standardness check, and it is still refused on mainnet.
 
+## BCHN Dirty: P2Pool service and node choice
+
+- A new "Mining" tab in Settings, Options runs your own P2Pool with this node through Pickaxe Miner by CyberAshven:
+  - "Run P2Pool with this node" starts `pickaxe-gui stratum-v2 serve --own-p2pool --service` as a child of the node, on
+    mainnet and Chipnet only. Pickaxe is installed first if needed, with the same question, pinned size and SHA-256 as
+    MINE, and the payout is asked once, as for MINE. The setting applies at once and is kept per network. While it is
+    on, the service starts each time the node has started and stops when the node shuts down.
+  - When the service ends unexpectedly it is started again after 1 second, then after twice the previous wait, at most
+    60 seconds, and after 1 second again once it ran for 10 minutes. It is started again at once after Pickaxe updated
+    itself. It is not started again after it stopped on request, or when another P2Pool service already runs: the tab
+    then reads "P2Pool is already running, started elsewhere".
+  - To stop the service, the node closes its standard input, waits up to 15 seconds and then ends it.
+  - "Update Pickaxe and P2Pool automatically" turns the automatic updates of both on or off.
+  - The tab shows the P2Pool version, whether its release was signed, its state, the Pickaxe version and the last
+    update, or why the service does not run.
+  - A node that reaches the network only through Tor and has no proxy for it (`-onion` or `-proxy`) does not start the
+    service.
+  - The service log goes to `debug.log`, each line starting with `pickaxe: `.
+- When every `-onlynet` entry is Tor, MINE and the service also give Pickaxe `PICKAXE_P2POOL_ONLYNET=onion`,
+  `PICKAXE_TOR_CONTROL` (the node's `-torcontrol`, or 127.0.0.1:9051) and, when set, `PICKAXE_TOR_PASSWORD`, so the
+  P2Pool that Pickaxe starts stays on Tor as well.
+- Before a node first starts, a dialog asks which node to run. "Bitcoin Cash Node (BCHN)" is the only choice for now;
+  "Knuth" is shown as coming soon and cannot be chosen. The answer is kept, so the question shows once, and the Main tab
+  of Options shows it.
+
 ## Network changes
 
 - It's now possible to limit total bandwidth usage of the peer-to-peer network, on a per-peer basis. The CLI & conf

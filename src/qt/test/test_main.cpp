@@ -18,7 +18,9 @@
 #include <qt/test/bitcoinaddressvalidatortests.h>
 #include <qt/test/compattests.h>
 #include <qt/test/guiutiltests.h>
+#include <qt/test/nodechoicetests.h>
 #include <qt/test/optiontests.h>
+#include <qt/test/pickaxeservicetests.h>
 #include <qt/test/rpcnestedtests.h>
 #include <qt/test/uritests.h>
 #ifdef ENABLE_WALLET
@@ -99,6 +101,14 @@ int main(int argc, char *argv[]) {
     }
     OptionTests test_options(*node);
     if (QTest::qExec(&test_options) != 0) {
+        fInvalid = true;
+    }
+    PickaxeServiceTests test_pickaxe_service;
+    if (QTest::qExec(&test_pickaxe_service) != 0) {
+        fInvalid = true;
+    }
+    NodeChoiceTests test_node_choice;
+    if (QTest::qExec(&test_node_choice) != 0) {
         fInvalid = true;
     }
 #ifdef ENABLE_WALLET

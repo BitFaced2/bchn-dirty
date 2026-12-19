@@ -12,6 +12,7 @@
 #include <netaddress.h>
 #include <netbase.h>
 #include <qt/guiutil.h>
+#include <torcontrol.h>
 #include <univalue.h>
 #include <util/system.h>
 
@@ -56,7 +57,7 @@ const char *const PROJECT_URL = "https://github.com/CyberAshven/pickaxe-miner";
 // To move to a newer release: verify its bundle as Pickaxe's
 // docs/updates.md shows ("Verifying releases from downstream projects"),
 // then change the tag and every line below together.
-const char *const PICKAXE_TAG = "pickaxe-miner-v0.0.8";
+const char *const PICKAXE_TAG = "pickaxe-miner-v0.0.9";
 
 struct PinnedArchive {
     const char *suffix;
@@ -65,16 +66,16 @@ struct PinnedArchive {
 };
 
 constexpr PinnedArchive PINNED_ARCHIVES[] = {
-    {"linux-x86_64.tar.gz", 83120756,
-     "1bb7c72882de51ec883bdb47d1c07267c88241700c99096bcf09fd17965692be"},
-    {"linux-arm64.tar.gz", 51004055,
-     "6e85c981003c4479857c3f773cc20735c9e283f2b21f64613f41a5d08286f65e"},
-    {"macos-arm64.tar.gz", 33998792,
-     "b33b4f600adccd2719c4ce6b3f2d5b39fce3b7f85305b019c3ddf6ec57013c85"},
-    {"windows-x86_64.zip", 81652999,
-     "01d3f367fecbd13ac234237ec7e0e78fc8a8c91fa5345b43d6182a6f0d36f7e3"},
-    {"windows-arm64.zip", 45671116,
-     "e2a3f3f9cca9015d8df5da4d3d73220b57b128097ab6aa5c72e86c8154710d22"},
+    {"linux-x86_64.tar.gz", 83313682,
+     "912c17d41c84e82e042c68a518d3948308c75a9b1f301ca9d2f50d5c76dc6f78"},
+    {"linux-arm64.tar.gz", 51228127,
+     "097550c158c5648c48bab6f1e429c3e8faf7d03807d79677bca7e4d0b407ddc2"},
+    {"macos-arm64.tar.gz", 34090230,
+     "ed1cd4ef9fa8c1b02ec4da9938dc47118a23185e28022e317c5960c2b9329ec9"},
+    {"windows-x86_64.zip", 81849236,
+     "396f6b8efece881e79e76b97d6b6540335902d4b0f6aed4c529abb4c816e271e"},
+    {"windows-arm64.zip", 45853561,
+     "374ccd6d95d2a80b834e8a3e4c8d27d8729655823c0401b44d6e50d0f827ba45"},
 };
 
 // The end of this platform's archive name in a Pickaxe release, such as
@@ -238,6 +239,37 @@ QByteArray FileSha256(const QString &path) {
 
 } // namespace
 
+// What: the Tor variables of contracts C2 for a node whose -onlynet entries
+// are all Tor.
+// Why: the P2Pool that Pickaxe starts then makes its own P2P connections
+// through Tor too, as this node does, instead of from the clearnet address.
+QList<QPair<QString, QString>> TorEnvironment(const std::vector<std::string> &onlynet,
+                                              const std::string &torcontrol,
+                                              const std::string &torpassword) {
+    QList<QPair<QString, QString>> out;
+    if (onlynet.empty()) {
+        return out;
+    }
+    for (const std::string &name : onlynet) {
+        if (ParseNetwork(name) != NET_ONION) {
+            return out;
+        }
+    }
+    out.append({QStringLiteral("PICKAXE_P2POOL_ONLYNET"), QStringLiteral("onion")});
+    out.append({QStringLiteral("PICKAXE_TOR_CONTROL"),
+                QString::fromStdString(torcontrol.empty() ? DEFAULT_TOR_CONTROL
+                                                          : torcontrol)});
+    if (!torpassword.empty()) {
+        out.append({QStringLiteral("PICKAXE_TOR_PASSWORD"),
+                    QString::fromStdString(torpassword)});
+    }
+    return out;
+}
+
+QString PickaxeLauncher::network() {
+    return PickaxeNetwork();
+}
+
 PickaxeLauncher::PickaxeLauncher(QWidget *parent, interfaces::Node &node,
                                  WalletName walletName)
     : QObject(parent), m_parent(parent), m_node(node),
@@ -254,6 +286,21 @@ QString PickaxeLauncher::installedExecutable() const {
 
 void PickaxeLauncher::start() {
     if (m_busy) {
+        // One window per click: a click while MINE installs only shows the
+        // install.
+        if (m_progress) {
+            m_progress->raise();
+        }
+        return;
+    }
+    ensureInstalled([this](const QString &executable) { launch(executable); });
+}
+
+void PickaxeLauncher::ensureInstalled(
+    std::function<void(const QString &executable)> then) {
+    if (m_busy) {
+        // An install is under way: then runs when it ends well.
+        m_installed.push_back(std::move(then));
         if (m_progress) {
             m_progress->raise();
         }
@@ -276,7 +323,7 @@ void PickaxeLauncher::start() {
     }
     const QString executable = installedExecutable();
     if (!executable.isEmpty()) {
-        launch(executable);
+        then(executable);
         return;
     }
     const PinnedArchive *pinned = PinnedForPlatform();
@@ -333,6 +380,7 @@ void PickaxeLauncher::start() {
     if (box.exec() != QMessageBox::Yes) {
         return;
     }
+    m_installed.push_back(std::move(then));
     download(*proxy);
 }
 
@@ -551,13 +599,16 @@ void PickaxeLauncher::unpack(const QString &download) {
                 if (!QDir().rename(staging, app)) {
                     return fail(tr("Could not move Pickaxe into %1.").arg(app));
                 }
+                const auto installed = std::move(m_installed);
                 finish();
                 const QString executable = installedExecutable();
                 if (executable.isEmpty()) {
                     return fail(tr("Pickaxe was unpacked but %1 is missing.")
                                     .arg(ExecutableName()));
                 }
-                launch(executable);
+                for (const auto &then : installed) {
+                    then(executable);
+                }
             });
     tar->start();
 }
@@ -571,14 +622,26 @@ void PickaxeLauncher::launch(const QString &executable) {
     process.setProgram(executable);
     process.setArguments(args);
     process.setWorkingDirectory(QFileInfo(executable).absolutePath());
-    const std::optional<QString> proxy = proxyUrl();
-    if (!proxy) {
+    const std::optional<QProcessEnvironment> env = environment();
+    if (!env) {
         QMessageBox::warning(
             m_parent, tr("MINE"),
             tr("This node reaches the network only through Tor (-onlynet) "
                "but has no proxy for it (-onion or -proxy), so MINE does not "
                "start Pickaxe, which would check for updates directly."));
         return;
+    }
+    process.setProcessEnvironment(*env);
+    if (!process.startDetached()) {
+        QMessageBox::warning(m_parent, tr("MINE"),
+                             tr("Could not start %1.").arg(executable));
+    }
+}
+
+std::optional<QProcessEnvironment> PickaxeLauncher::environment() const {
+    const std::optional<QString> proxy = proxyUrl();
+    if (!proxy) {
+        return std::nullopt;
     }
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     // The login of this node, whatever the environment holds: Pickaxe tries
@@ -616,25 +679,43 @@ void PickaxeLauncher::launch(const QString &executable) {
         env.insert(QStringLiteral("PICKAXE_HOST_FEE"),
                    QString::fromLatin1(HOST_FEE_PERCENT));
     }
-    process.setProcessEnvironment(env);
-    if (!process.startDetached()) {
-        QMessageBox::warning(m_parent, tr("MINE"),
-                             tr("Could not start %1.").arg(executable));
+    // A node that reaches the network only through Tor keeps the P2Pool
+    // that Pickaxe starts on Tor as well (contracts C2).
+    for (const QString &name :
+         {QStringLiteral("PICKAXE_P2POOL_ONLYNET"),
+          QStringLiteral("PICKAXE_TOR_CONTROL"),
+          QStringLiteral("PICKAXE_TOR_PASSWORD")}) {
+        env.remove(name);
     }
+    for (const auto &[name, value] :
+         TorEnvironment(gArgs.GetArgs("-onlynet"), gArgs.GetArg("-torcontrol", ""),
+                        gArgs.GetArg("-torpassword", ""))) {
+        env.insert(name, value);
+    }
+    return env;
 }
 
 // pickaxe-gui gui --start: every mode on this node. The node and the job
 // source win over a saved profile's; the payout fills a first profile only
 // (Pickaxe's docs/node-requirements.md, "Started by a node").
 bool PickaxeLauncher::arguments(QStringList &out) {
+    QStringList node;
+    if (!nodeArguments(node)) {
+        return false;
+    }
+    out = QStringList{QStringLiteral("gui"), QStringLiteral("--start")} + node;
+    return true;
+}
+
+// The part of Pickaxe's command line that names this node, shared by MINE's
+// window and the P2Pool service (contracts C2).
+bool PickaxeLauncher::nodeArguments(QStringList &out) {
     QString payout;
     if (!payoutAddress(payout)) {
         return false;
     }
     const int port = gArgs.GetArg("-rpcport", BaseParams().RPCPort());
-    out = QStringList{QStringLiteral("gui"),
-                      QStringLiteral("--start"),
-                      QStringLiteral("--network"),
+    out = QStringList{QStringLiteral("--network"),
                       PickaxeNetwork(),
                       QStringLiteral("--node-rpc"),
                       QStringLiteral("http://127.0.0.1:%1").arg(port),
@@ -759,6 +840,8 @@ void PickaxeLauncher::fail(const QString &message) {
 
 void PickaxeLauncher::finish() {
     m_busy = false;
+    // Cancelled or failed: nothing waits for this install any more.
+    m_installed.clear();
     if (m_progress) {
         m_progress->deleteLater();
         m_progress = nullptr;
