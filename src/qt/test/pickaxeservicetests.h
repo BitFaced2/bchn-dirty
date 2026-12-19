@@ -14,4 +14,7 @@ private Q_SLOTS:
     void torEnvironmentOnionOnly();
     void torEnvironmentMixedIsNotTorOnly();
     void torEnvironmentCustomControlAndPassword();
+    void parseStatusLine();
+    void restartDelays();
+    void statusText();
 };
