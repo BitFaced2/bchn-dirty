@@ -12,6 +12,7 @@ add_test_to_suite(bitcoin-qt test_bitcoin-qt
 	compattests.cpp
 	guiutiltests.cpp
 	optiontests.cpp
+	pickaxeservicetests.cpp
 	rpcnestedtests.cpp
 	test_main.cpp
 	uritests.cpp
