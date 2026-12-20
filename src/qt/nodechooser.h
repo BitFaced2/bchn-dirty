@@ -6,7 +6,13 @@
 #include <QDialog>
 #include <QString>
 
+#include <memory>
+
 class QRadioButton;
+
+namespace interfaces {
+class Node;
+} // namespace interfaces
 
 /**
  * Which node BCHN Dirty runs, chosen before any node starts. Only Bitcoin
@@ -26,6 +32,9 @@ QString Saved();
 QString Current();
 /** Keeps the choice. False, and nothing kept, when it cannot run here. */
 bool Save(const QString &implementation);
+/** Instantiate the selected in-process node library behind interfaces::Node. */
+std::unique_ptr<interfaces::Node>
+MakeSelectedNode(const QString &implementation = Current());
 } // namespace NodeChoice
 
 /** Asks which node to run. */

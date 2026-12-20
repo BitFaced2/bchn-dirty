@@ -332,10 +332,52 @@ namespace {
         }
         NodeContext m_context;
     };
+    std::unique_ptr<Node> MakeBchnNodeLibrary() {
+        return std::make_unique<NodeImpl>();
+    }
+
+    // Registered in-process node library backends behind interfaces::Node.
+    // Knuth is registered as a placeholder (create == nullptr) until its
+    // in-process library backend is linked in.
+    const NodeLibraryBackend kNodeLibraryBackends[] = {
+        {NodeLibrary::BCHN, "bchn", "Bitcoin Cash Node (BCHN)",
+         &MakeBchnNodeLibrary},
+        {NodeLibrary::Knuth, "knuth", "Knuth", nullptr},
+    };
 } // namespace
 
+std::vector<NodeLibraryBackend> ListNodeLibraryBackends() {
+    std::vector<NodeLibraryBackend> backends;
+    for (const auto &backend : kNodeLibraryBackends) {
+        backends.push_back(backend);
+    }
+    return backends;
+}
+
+const NodeLibraryBackend *FindNodeLibraryBackend(const std::string &key) {
+    for (const auto &backend : kNodeLibraryBackends) {
+        if (key == backend.key) {
+            return &backend;
+        }
+    }
+    return nullptr;
+}
+
+bool IsNodeLibraryAvailable(const std::string &key) {
+    const NodeLibraryBackend *backend = FindNodeLibraryBackend(key);
+    return backend != nullptr && backend->isAvailable();
+}
+
+std::unique_ptr<Node> MakeNodeLibrary(const std::string &key) {
+    const NodeLibraryBackend *backend = FindNodeLibraryBackend(key);
+    if (!backend || !backend->isAvailable()) {
+        return nullptr;
+    }
+    return backend->create();
+}
+
 std::unique_ptr<Node> MakeNode() {
-    return std::make_unique<NodeImpl>();
+    return MakeNodeLibrary("bchn");
 }
 
 } // namespace interfaces
