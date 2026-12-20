@@ -95,6 +95,9 @@ public:
     /// Setup platform style
     void setupPlatformStyle();
 
+    /// Switch the bound in-process node library before initialization.
+    void setNode(interfaces::Node &node);
+
 public Q_SLOTS:
     void initializeResult(bool success);
     void shutdownResult();
@@ -112,7 +115,7 @@ Q_SIGNALS:
 
 private:
     QThread *coreThread;
-    interfaces::Node &m_node;
+    interfaces::Node *m_node;
     OptionsModel *optionsModel;
     ClientModel *clientModel;
     BitcoinGUI *window;

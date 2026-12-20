@@ -64,20 +64,24 @@ OptionsDialog::OptionsDialog(QWidget *parent, bool enableWallet)
      * read only while one node alone can run. */
     ui->nodeImplementation->setToolTip(
         ui->nodeImplementation->toolTip().arg(PACKAGE_NAME));
-    ui->nodeImplementation->addItem(tr("Bitcoin Cash Node (BCHN)"),
-                                    QString::fromLatin1(NodeChoice::BCHN));
-    ui->nodeImplementation->addItem(tr("Knuth (Coming soon)"),
-                                    QString::fromLatin1(NodeChoice::KNUTH));
     int runnable = 0;
+    const auto backends = interfaces::ListNodeLibraryBackends();
+    for (const auto &backend : backends) {
+        const QString key = QString::fromLatin1(backend.key);
+        const QString name = QString::fromUtf8(backend.display_name);
+        const QString label =
+            backend.isAvailable() ? name : tr("%1 (Coming soon)").arg(name);
+        ui->nodeImplementation->addItem(label, key);
+        if (backend.isAvailable()) {
+            ++runnable;
+        }
+    }
     if (auto *items = qobject_cast<QStandardItemModel *>(
             ui->nodeImplementation->model())) {
         for (int row = 0; row < ui->nodeImplementation->count(); ++row) {
             const bool available = NodeChoice::IsAvailable(
                 ui->nodeImplementation->itemData(row).toString());
             items->item(row)->setEnabled(available);
-            if (available) {
-                ++runnable;
-            }
         }
     }
     ui->nodeImplementation->setCurrentIndex(

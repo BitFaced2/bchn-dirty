@@ -7,6 +7,8 @@
 
 #include <qt/nodechooser.h>
 
+#include <interfaces/node.h>
+
 #include <QDialogButtonBox>
 #include <QIcon>
 #include <QLabel>
@@ -15,7 +17,7 @@
 #include <QVBoxLayout>
 
 bool NodeChoice::IsAvailable(const QString &implementation) {
-    return implementation == QLatin1String(BCHN);
+    return interfaces::IsNodeLibraryAvailable(implementation.toStdString());
 }
 
 QString NodeChoice::Saved() {
@@ -37,15 +39,21 @@ bool NodeChoice::Save(const QString &implementation) {
     return true;
 }
 
+std::unique_ptr<interfaces::Node>
+NodeChoice::MakeSelectedNode(const QString &implementation) {
+    return interfaces::MakeNodeLibrary(implementation.toStdString());
+}
+
 NodeChooserDialog::NodeChooserDialog(QWidget *parent)
     : QDialog(parent), m_bchn(new QRadioButton(this)),
       m_knuth(new QRadioButton(this)) {
     setWindowTitle(tr("Choose a node"));
     auto *layout = new QVBoxLayout(this);
     auto *text = new QLabel(
-        tr("Which node should %1 run? No node starts before you choose. You "
-           "can see the choice later in Settings, Options, and change it there "
-           "once another node can run.")
+        tr("Which node library should %1 run? The chosen node runs in-process "
+           "as the built-in node library, and no node starts before you "
+           "choose. You can see the choice later in Settings, Options, and "
+           "change it there once another node library can run.")
             .arg(PACKAGE_NAME),
         this);
     text->setWordWrap(true);
@@ -59,7 +67,9 @@ NodeChooserDialog::NodeChooserDialog(QWidget *parent)
     // Shown so that it can be found; it cannot be chosen until it runs here.
     m_knuth->setObjectName(QStringLiteral("nodeKnuth"));
     m_knuth->setText(tr("Knuth (Coming soon)"));
-    m_knuth->setToolTip(tr("Coming soon"));
+    m_knuth->setToolTip(
+        tr("Coming soon — Knuth will run in-process as a node library once "
+           "available."));
     m_knuth->setEnabled(
         NodeChoice::IsAvailable(QString::fromLatin1(NodeChoice::KNUTH)));
     layout->addWidget(m_knuth);

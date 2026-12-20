@@ -15,4 +15,5 @@ private Q_SLOTS:
     void defaultIsBchn();
     void knuthCannotBeSelected();
     void savedValueReadBack();
+    void nodeLibraryFactoryMatchesChoice();
 };

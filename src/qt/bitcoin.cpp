@@ -202,7 +202,7 @@ void BitcoinCashNode::shutdown() {
 
 BitcoinApplication::BitcoinApplication(interfaces::Node &node, int &argc,
                                        char **argv)
-    : QApplication(argc, argv), coreThread(nullptr), m_node(node),
+    : QApplication(argc, argv), coreThread(nullptr), m_node(&node),
       optionsModel(nullptr), clientModel(nullptr), window(nullptr),
       pollShutdownTimer(nullptr), returnValue(0), platformStyle(nullptr) {
     setQuitOnLastWindowClosed(false);
@@ -294,14 +294,18 @@ void BitcoinApplication::createPaymentServer() {
 }
 #endif
 
+void BitcoinApplication::setNode(interfaces::Node &node) {
+    m_node = &node;
+}
+
 void BitcoinApplication::createOptionsModel(bool resetSettings) {
-    optionsModel = new OptionsModel(m_node, nullptr, resetSettings);
+    optionsModel = new OptionsModel(*m_node, nullptr, resetSettings);
 }
 
 void BitcoinApplication::createWindow(const Config *config,
                                       const NetworkStyle *networkStyle) {
     window =
-        new BitcoinGUI(m_node, config, platformStyle, networkStyle, nullptr);
+        new BitcoinGUI(*m_node, config, platformStyle, networkStyle, nullptr);
 
     pollShutdownTimer = new QTimer(window);
     connect(pollShutdownTimer, &QTimer::timeout, window,
@@ -309,7 +313,7 @@ void BitcoinApplication::createWindow(const Config *config,
 }
 
 void BitcoinApplication::createSplashScreen(const NetworkStyle *networkStyle) {
-    SplashScreen *splash = new SplashScreen(m_node, networkStyle);
+    SplashScreen *splash = new SplashScreen(*m_node, networkStyle);
     // We don't hold a direct pointer to the splash screen after creation, but
     // the splash screen will take care of deleting itself when slotFinish
     // happens.
@@ -321,7 +325,7 @@ void BitcoinApplication::createSplashScreen(const NetworkStyle *networkStyle) {
 }
 
 bool BitcoinApplication::baseInitialize(Config &config) {
-    return m_node.baseInitialize(config);
+    return m_node->baseInitialize(config);
 }
 
 void BitcoinApplication::startThread() {
@@ -329,7 +333,7 @@ void BitcoinApplication::startThread() {
         return;
     }
     coreThread = new QThread(this);
-    BitcoinCashNode *executor = new BitcoinCashNode(m_node);
+    BitcoinCashNode *executor = new BitcoinCashNode(*m_node);
     executor->moveToThread(coreThread);
 
     /*  communication to and from thread */
@@ -371,8 +375,8 @@ void BitcoinApplication::parameterSetup() {
     // print to the console unnecessarily.
     gArgs.SoftSetBoolArg("-printtoconsole", false);
 
-    m_node.initLogging();
-    m_node.initParameterInteraction();
+    m_node->initLogging();
+    m_node->initParameterInteraction();
 }
 
 void BitcoinApplication::requestInitialize(
@@ -400,7 +404,7 @@ void BitcoinApplication::requestShutdown(Config &config) {
     window->unsubscribeFromCoreSignals();
     // Request node shutdown, which can interrupt long operations, like
     // rescanning a wallet.
-    m_node.startShutdown();
+    m_node->startShutdown();
     // Unsetting the client model can cause the current thread to wait for node
     // to complete an operation, like wait for a RPC execution to complate.
     window->setClientModel(nullptr);
@@ -428,13 +432,13 @@ void BitcoinApplication::initializeResult(bool success) {
     qWarning() << "Platform customization:" << platformStyle->getName();
 #ifdef ENABLE_WALLET
     m_wallet_controller =
-        new WalletController(m_node, platformStyle, optionsModel, this);
+        new WalletController(*m_node, platformStyle, optionsModel, this);
     if (paymentServer) {
         paymentServer->setOptionsModel(optionsModel);
     }
 #endif
 
-    clientModel = new ClientModel(m_node, optionsModel);
+    clientModel = new ClientModel(*m_node, optionsModel);
     window->setClientModel(clientModel);
 #ifdef ENABLE_WALLET
     window->setWalletController(m_wallet_controller);
@@ -646,11 +650,28 @@ int GuiMain(int argc, char *argv[]) {
         return EXIT_SUCCESS;
     }
 
-    /// 5b. BCHN Dirty: ask once which node to run. No node starts before
-    /// the user chooses; only Bitcoin Cash Node can be chosen for now.
+    /// 5b. BCHN Dirty: ask once which node library to run. No node starts
+    /// before the user chooses; only Bitcoin Cash Node is linked for now.
     if (!NodeChooserDialog::pick()) {
         return EXIT_SUCCESS;
     }
+
+    handler_message_box.reset();
+    handler_question.reset();
+    handler_init_message.reset();
+    node = NodeChoice::MakeSelectedNode();
+    if (!node) {
+        QMessageBox::critical(
+            nullptr, PACKAGE_NAME,
+            QObject::tr("The selected node library \"%1\" is not available in "
+                        "this build.")
+                .arg(NodeChoice::Current()));
+        return EXIT_FAILURE;
+    }
+    app.setNode(*node);
+    handler_message_box = node->handleMessageBox(noui_ThreadSafeMessageBox);
+    handler_question = node->handleQuestion(noui_ThreadSafeQuestion);
+    handler_init_message = node->handleInitMessage(noui_InitMessage);
 
     /// 6. Determine availability of data and blocks directory and parse
     /// bitcoin.conf

@@ -266,6 +266,7 @@ add_boost_unit_tests_to_suite(bitcoin test_bitcoin
     native_introspection_tests.cpp
     netbase_tests.cpp
     net_tests.cpp
+    node_library_tests.cpp
     op_reversebytes_tests.cpp
     peerratelimiter_tests.cpp
     pmt_tests.cpp

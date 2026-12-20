@@ -42,7 +42,7 @@
          <item>
           <widget class="QComboBox" name="nodeImplementation">
            <property name="toolTip">
-            <string>The node %1 runs, chosen before it first started. Knuth is coming soon.</string>
+            <string>The built-in node library %1 runs, chosen before it first started. Knuth (as a library) is coming soon.</string>
            </property>
           </widget>
          </item>

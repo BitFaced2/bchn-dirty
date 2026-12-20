@@ -284,6 +284,41 @@ public:
     handleNotifyTransactionDoubleSpent(NotifyTransactionDoubleSpentFn fn) = 0;
 };
 
+//! Node implementations designed to run in-process as a library behind
+//! interfaces::Node.
+enum class NodeLibrary {
+    BCHN,
+    Knuth,
+};
+
+//! Descriptor for a node-as-library backend.
+//! Each backend runs in-process behind interfaces::Node when linked in; a
+//! backend with a null create callback is a placeholder until its library
+//! implementation lands.
+struct NodeLibraryBackend {
+    NodeLibrary id;
+    const char *key;
+    const char *display_name;
+    std::unique_ptr<Node> (*create)();
+
+    bool isAvailable() const { return create != nullptr; }
+};
+
+//! Return every registered node-as-library backend (runnable and placeholder).
+std::vector<NodeLibraryBackend> ListNodeLibraryBackends();
+
+//! Look up a registered node-as-library backend by its persisted key
+//! (for example "bchn" or "knuth"). Returns nullptr when unknown.
+const NodeLibraryBackend *FindNodeLibraryBackend(const std::string &key);
+
+//! Whether a registered node-as-library backend can run in this build.
+bool IsNodeLibraryAvailable(const std::string &key);
+
+//! Instantiate the named in-process node library behind interfaces::Node.
+//! Returns nullptr when the key is unknown or its library backend is a
+//! placeholder that is not linked in this build.
+std::unique_ptr<Node> MakeNodeLibrary(const std::string &key);
+
 //! Return implementation of Node interface.
 std::unique_ptr<Node> MakeNode();
 

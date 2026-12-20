@@ -6,6 +6,8 @@
 #include <qt/nodechooser.h>
 #include <qt/optionsdialog.h>
 
+#include <interfaces/node.h>
+
 #include <QComboBox>
 #include <QRadioButton>
 #include <QSettings>
@@ -77,4 +79,29 @@ void NodeChoiceTests::savedValueReadBack() {
     QVERIFY(combo);
     QCOMPARE(combo->currentData().toString(), QString("bchn"));
     QCOMPARE(combo->currentText(), QString("Bitcoin Cash Node (BCHN)"));
+}
+
+void NodeChoiceTests::nodeLibraryFactoryMatchesChoice() {
+    QVERIFY(NodeChoice::MakeSelectedNode(QString("bchn")) != nullptr);
+    QVERIFY(NodeChoice::MakeSelectedNode(QString("knuth")) == nullptr);
+    QVERIFY(NodeChoice::MakeSelectedNode(QString("anything")) == nullptr);
+    QVERIFY(NodeChoice::MakeSelectedNode(QString()) == nullptr);
+    // Default resolves to BCHN when nothing is saved.
+    QVERIFY(NodeChoice::MakeSelectedNode() != nullptr);
+
+    NodeChooserDialog dialog(nullptr);
+    QRadioButton *knuth = dialog.findChild<QRadioButton *>("nodeKnuth");
+    QVERIFY(knuth);
+    QVERIFY(knuth->toolTip().contains(QString("Coming soon")));
+    QVERIFY(knuth->toolTip().contains(QString("library")));
+
+    OptionsDialog options(nullptr, /* enableWallet */ false);
+    QComboBox *combo = options.findChild<QComboBox *>("nodeImplementation");
+    QVERIFY(combo);
+    const auto backends = interfaces::ListNodeLibraryBackends();
+    QCOMPARE(combo->count(), static_cast<int>(backends.size()));
+    for (int row = 0; row < combo->count(); ++row) {
+        QCOMPARE(combo->itemData(row).toString(),
+                 QString::fromLatin1(backends[row].key));
+    }
 }

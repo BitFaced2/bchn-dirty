@@ -86,8 +86,9 @@ mainnet.
 - When every `-onlynet` entry is Tor, MINE and the service also give Pickaxe `PICKAXE_P2POOL_ONLYNET=onion`,
   `PICKAXE_TOR_CONTROL` (the node's `-torcontrol`, or 127.0.0.1:9051) and, when set, `PICKAXE_TOR_PASSWORD`, so the
   P2Pool that Pickaxe starts stays on Tor as well.
-- Before a node first starts, a dialog asks which node to run. "Bitcoin Cash Node (BCHN)" is the only choice for now;
-  "Knuth" is shown as coming soon and cannot be chosen. The answer is kept, so the question shows once, and the Main tab
+- Before a node first starts, a dialog asks which node library to run. "Bitcoin Cash Node (BCHN)" runs in-process
+  through the node-as-library backend interface (`interfaces::Node`); "Knuth" is registered as a coming-soon
+  node-library placeholder and cannot be chosen yet. The answer is kept, so the question shows once, and the Main tab
   of Options shows it.
 
 ## Network changes
