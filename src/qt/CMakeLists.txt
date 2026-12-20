@@ -92,11 +92,13 @@ add_library(bitcoin-qt-base
 	intro.cpp
 	modaloverlay.cpp
 	networkstyle.cpp
+	nodechooser.cpp
 	notificator.cpp
 	optionsdialog.cpp
 	optionsmodel.cpp
 	peertablemodel.cpp
 	pickaxelauncher.cpp
+	pickaxeservice.cpp
 	platformstyle.cpp
 	qvalidatedlineedit.cpp
 	qvaluecombobox.cpp

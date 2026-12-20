@@ -28,6 +28,40 @@
       </attribute>
       <layout class="QVBoxLayout" name="verticalLayout_Main">
        <item>
+        <layout class="QHBoxLayout" name="horizontalLayout_Main_Node">
+         <item>
+          <widget class="QLabel" name="nodeImplementationLabel">
+           <property name="text">
+            <string>Node:</string>
+           </property>
+           <property name="buddy">
+            <cstring>nodeImplementation</cstring>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QComboBox" name="nodeImplementation">
+           <property name="toolTip">
+            <string>The node %1 runs, chosen before it first started. Knuth is coming soon.</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <spacer name="horizontalSpacer_Main_Node">
+           <property name="orientation">
+            <enum>Qt::Horizontal</enum>
+           </property>
+           <property name="sizeHint" stdset="0">
+            <size>
+             <width>40</width>
+             <height>20</height>
+            </size>
+           </property>
+          </spacer>
+         </item>
+        </layout>
+       </item>
+       <item>
         <widget class="QCheckBox" name="bitcoinAtStartup">
          <property name="toolTip">
           <string>Automatically start %1 after logging in to the system.</string>
@@ -817,6 +851,69 @@
        </item>
        <item>
         <spacer name="verticalSpacer_TxPolicy">
+         <property name="orientation">
+          <enum>Qt::Vertical</enum>
+         </property>
+         <property name="sizeHint" stdset="0">
+          <size>
+           <width>20</width>
+           <height>40</height>
+          </size>
+         </property>
+        </spacer>
+       </item>
+      </layout>
+     </widget>
+     <widget class="QWidget" name="tabMining">
+      <attribute name="title">
+       <string>Minin&amp;g</string>
+      </attribute>
+      <layout class="QVBoxLayout" name="verticalLayout_Mining">
+       <item>
+        <widget class="QCheckBox" name="runP2Pool">
+         <property name="toolTip">
+          <string>Run your own P2Pool and its Stratum V2 server for your ASICs with Pickaxe Miner by CyberAshven, in the background, from when this node starts until it stops. Pickaxe is installed first if needed.</string>
+         </property>
+         <property name="text">
+          <string>Run P2Pool with this node</string>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QCheckBox" name="autoUpdatePickaxe">
+         <property name="toolTip">
+          <string>Install new signed releases of P2Pool and of Pickaxe by themselves.</string>
+         </property>
+         <property name="text">
+          <string>Update Pickaxe and P2Pool automatically</string>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QLabel" name="p2poolStatus">
+         <property name="text">
+          <string>Not running.</string>
+         </property>
+         <property name="wordWrap">
+          <bool>true</bool>
+         </property>
+         <property name="textInteractionFlags">
+          <set>Qt::TextSelectableByMouse</set>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QLabel" name="miningInfoLabel">
+         <property name="text">
+          <string>Changes on this tab apply at once. Your ASICs connect to the server ports of the ASIC setup in Pickaxe. MINE still opens the Pickaxe window, which shows the running service.</string>
+         </property>
+         <property name="wordWrap">
+          <bool>true</bool>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <spacer name="verticalSpacer_Mining">
          <property name="orientation">
           <enum>Qt::Vertical</enum>
          </property>
