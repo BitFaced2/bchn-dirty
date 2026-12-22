@@ -503,6 +503,12 @@ static void SetupUIArgs() {
     gArgs.AddArg("-lang=<lang>",
                  "Set language, for example \"de_DE\" (default: system locale)",
                  ArgsManager::ALLOW_ANY, OptionsCategory::GUI);
+    gArgs.AddArg("-knuth=<option>=<value>",
+                 "Set an option of the Knuth node that Bitcoin Cash Node does "
+                 "not have, when Knuth is the chosen node. Can be specified "
+                 "multiple times. For example: "
+                 "-knuth=node.wallet_electrum=127.0.0.1:50001",
+                 ArgsManager::ALLOW_ANY, OptionsCategory::GUI);
     gArgs.AddArg("-knuthlibrary=<file>",
                  "Load the Knuth node library from this file (default: the "
                  "one that comes with this program)",
@@ -781,6 +787,12 @@ int GuiMain(int argc, char *argv[]) {
     app.parameterSetup();
     // Load GUI settings from QSettings
     app.createOptionsModel(gArgs.GetBoolArg("-resetguisettings", false));
+    if (NodeChoice::Current() == NodeChoice::KNUTH) {
+        const QStringList problems = NodeChoice::AddKnuthServices(gArgs);
+        if (!problems.isEmpty()) {
+            QMessageBox::warning(nullptr, PACKAGE_NAME, problems.join("\n\n"));
+        }
+    }
 
     // Get global config
     Config &config = GetMutableConfig();

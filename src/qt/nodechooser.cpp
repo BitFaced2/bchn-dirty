@@ -8,13 +8,35 @@
 #include <qt/nodechooser.h>
 
 #include <interfaces/node.h>
+#include <util/system.h>
 
 #include <QDialogButtonBox>
+#include <QHostAddress>
 #include <QIcon>
 #include <QLabel>
 #include <QRadioButton>
 #include <QSettings>
+#include <QTcpServer>
 #include <QVBoxLayout>
+
+#include <algorithm>
+#include <string>
+#include <vector>
+
+const NodeChoice::KnuthService NodeChoice::KNUTH_SERVICES[3] = {
+    {"knuthElectrum",
+     {"node.wallet_electrum=127.0.0.1:50001", nullptr},
+     50001,
+     /* needs_all_blocks = */ true},
+    {"knuthFilters",
+     {"node.compact_filters=true", "node.input_prefix_filters=true"},
+     0,
+     /* needs_all_blocks = */ true},
+    {"knuthStratumV2",
+     {"sv2.enabled=true", nullptr},
+     8442,
+     /* needs_all_blocks = */ false},
+};
 
 bool NodeChoice::IsAvailable(const QString &implementation) {
     return interfaces::IsNodeLibraryAvailable(implementation.toStdString());
@@ -32,9 +54,8 @@ QString NodeChoice::Note(const QString &implementation) {
             .arg(QString::fromStdString(reason));
     }
     return QObject::tr(
-        "Knuth has no wallet here yet: your wallet stays as it is and opens "
-        "again with Bitcoin Cash Node. Knuth downloads and keeps its own copy "
-        "of the chain.");
+        "Your wallet is the same with both nodes. Each downloads and keeps its "
+        "own copy of the chain.");
 }
 
 QString NodeChoice::Saved() {
@@ -59,6 +80,46 @@ bool NodeChoice::Save(const QString &implementation) {
 std::unique_ptr<interfaces::Node>
 NodeChoice::MakeSelectedNode(const QString &implementation) {
     return interfaces::MakeNodeLibrary(implementation.toStdString());
+}
+
+QStringList NodeChoice::AddKnuthServices(ArgsManager &args) {
+    QStringList problems;
+    const QSettings settings;
+    for (const KnuthService &service : KNUTH_SERVICES) {
+        if (!settings.value(service.key, false).toBool()) {
+            continue;
+        }
+        if (service.needs_all_blocks && args.GetArg("-prune", 0) != 0) {
+            problems << QObject::tr("The Electrum server and the light wallet "
+                                    "filters of Knuth need all blocks. They "
+                                    "are off while block storage is pruned.");
+            continue;
+        }
+        if (service.port && !QTcpServer().listen(QHostAddress::LocalHost,
+                                                 quint16(service.port))) {
+            problems << QObject::tr("Another program uses port %1, so Knuth "
+                                    "runs without the service on it.")
+                            .arg(service.port);
+            continue;
+        }
+        const std::vector<std::string> given = args.GetArgs("-knuth");
+        for (const char *option : service.options) {
+            if (!option) {
+                continue;
+            }
+            const std::string setting = option;
+            const std::string name = setting.substr(0, setting.find('=') + 1);
+            if (std::none_of(given.begin(), given.end(),
+                             [&name](const std::string &other) {
+                                 return other.compare(0, name.size(), name) ==
+                                        0;
+                             })) {
+                args.ForceSetMultiArg("-knuth", setting);
+            }
+        }
+    }
+    problems.removeDuplicates();
+    return problems;
 }
 
 NodeChooserDialog::NodeChooserDialog(QWidget *parent)

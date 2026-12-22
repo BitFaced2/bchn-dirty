@@ -86,18 +86,24 @@ mainnet.
 - When every `-onlynet` entry is Tor, MINE and the service also give Pickaxe `PICKAXE_P2POOL_ONLYNET=onion`,
   `PICKAXE_TOR_CONTROL` (the node's `-torcontrol`, or 127.0.0.1:9051) and, when set, `PICKAXE_TOR_PASSWORD`, so the
   P2Pool that Pickaxe starts stays on Tor as well.
-- Before a node first starts, a dialog asks which node library to run: Bitcoin Cash Node (BCHN) or Knuth. Both run
-  inside the program through the same backend interface (`interfaces::Node`). The answer is kept, so the question shows
-  once, and the Main tab of Options changes it for the next start.
-  - Knuth 1.11.0 is a shared library, `libbchn-knuth`, in the Linux archive and the macOS app. It needs Linux with glibc
-    2.38 or newer and a processor with AVX2, or macOS 26. Where it cannot run, which includes Windows, the choice is
-    disabled and says why. `-knuthlibrary=<file>` loads it from another place.
-  - The overview, the peers, the console, the JSON-RPC server and MINE work with Knuth. The wallet does not: it needs
-    BCHN.
+- BCHN Dirty has two nodes to choose from: Bitcoin Cash Node (BCHN) and Knuth. A dialog asks before a node first starts,
+  and the Main tab of Options changes the choice for the next start. Both run inside the program through the same
+  interface (`interfaces::Node`), with the same wallet, screens, console, JSON-RPC server, MINE and P2Pool.
+  - The wallet is the same file with either node, so changing the node keeps keys, tokens and history. The wallet catches
+    up with the chain at the next start.
+  - Knuth can also serve other programs. Options turns on an Electrum server for wallets on this computer, compact
+    filters for light wallets and Stratum V2 templates for pools and miners. `-knuth=<option>=<value>` sets any other
+    option of Knuth.
+  - The JSON-RPC server has the wallet methods, the methods of Knuth and those that need no node. Methods that only BCHN
+    has, such as `getpeerinfo`, answer "Method not found" with Knuth.
   - Knuth keeps its own chain in the `knuth` folder of the data folder and syncs for itself. That of BCHN is not touched.
   - The program refuses to start with settings Knuth cannot keep, such as `-onlynet=onion`, and names in `debug.log`
     those it does not follow.
-  - [contrib/knuth](/contrib/knuth/README.md) describes how the library is built.
+  - Knuth is a shared library, `libbchn-knuth`, in the Linux archive and the macOS app. It needs Linux with glibc 2.38 or
+    newer and a processor with AVX2, or macOS 26. Where it cannot run, which includes Windows, the choice is disabled and
+    says why. `-knuthlibrary=<file>` loads it from another place.
+  - This is Knuth 1.11 with changes that are proposed to it and not released yet, some of them not reviewed by the Knuth
+    developers. [contrib/knuth](/contrib/knuth/README.md) says which, and how the library is built.
 - MINE no longer ends the program when the node answers an RPC call with an error.
 
 ## Network changes

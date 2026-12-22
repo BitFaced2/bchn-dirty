@@ -16,4 +16,6 @@ private Q_SLOTS:
     void knuthCannotBeSelected();
     void savedValueReadBack();
     void nodeLibraryFactoryMatchesChoice();
+    void knuthServicesBecomeOptions();
+    void knuthServicesAreKept();
 };

@@ -91,6 +91,21 @@ OptionsDialog::OptionsDialog(QWidget *parent, bool enableWallet)
     ui->nodeImplementation->setCurrentIndex(
         ui->nodeImplementation->findData(NodeChoice::Current()));
     ui->nodeImplementation->setEnabled(runnable > 1);
+    const QString knuth = QString::fromLatin1(NodeChoice::KNUTH);
+    ui->knuthServices->setVisible(NodeChoice::IsAvailable(knuth));
+    for (const NodeChoice::KnuthService &service : NodeChoice::KNUTH_SERVICES) {
+        findChild<QCheckBox *>(service.key)
+            ->setChecked(QSettings().value(service.key, false).toBool());
+    }
+    const auto update_services = [this, knuth] {
+        ui->knuthServices->setEnabled(
+            ui->nodeImplementation->currentData().toString() == knuth);
+    };
+    connect(ui->nodeImplementation,
+            static_cast<void (QComboBox::*)(int)>(
+                &QComboBox::currentIndexChanged),
+            this, update_services);
+    update_services();
 
 /* Network elements init */
 #ifndef USE_UPNP
@@ -336,6 +351,10 @@ void OptionsDialog::setModel(OptionsModel *_model) {
     connect(ui->nodeImplementation,
             static_cast<void (QComboBox::*)(int)>(&QComboBox::activated), this,
             [this] { showRestartWarning(); });
+    for (const NodeChoice::KnuthService &service : NodeChoice::KNUTH_SERVICES) {
+        connect(findChild<QCheckBox *>(service.key), &QCheckBox::clicked, this,
+                [this] { showRestartWarning(); });
+    }
     /* Transaction policy, when the node reads it only as it starts */
     if (_model && !_model->node().appliesPolicyAtOnce()) {
         for (QSpinBox *box : {ui->maxStandardTxSize, ui->dataCarrierSize}) {
@@ -464,6 +483,16 @@ void OptionsDialog::on_okButton_clicked() {
     const QString node = ui->nodeImplementation->currentData().toString();
     if (node != NodeChoice::Current() && NodeChoice::Save(node) && model) {
         model->setRestartRequired(true);
+    }
+    for (const NodeChoice::KnuthService &service : NodeChoice::KNUTH_SERVICES) {
+        QSettings settings;
+        const bool on = findChild<QCheckBox *>(service.key)->isChecked();
+        if (settings.value(service.key, false).toBool() != on) {
+            settings.setValue(service.key, on);
+            if (model) {
+                model->setRestartRequired(true);
+            }
+        }
     }
     accept();
     updateDefaultProxyNets();

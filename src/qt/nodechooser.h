@@ -5,9 +5,11 @@
 
 #include <QDialog>
 #include <QString>
+#include <QStringList>
 
 #include <memory>
 
+class ArgsManager;
 class QRadioButton;
 
 namespace interfaces {
@@ -41,6 +43,25 @@ bool Save(const QString &implementation);
 /** Instantiate the selected in-process node library behind interfaces::Node. */
 std::unique_ptr<interfaces::Node>
 MakeSelectedNode(const QString &implementation = Current());
+
+/**
+ * What Knuth can do for other programs beside its work as a node. Each is off
+ * until the user turns it on in Options, for each network by itself.
+ */
+struct KnuthService {
+    const char *key;        //!< QSettings key, and name of the box in Options
+    const char *options[2]; //!< for -knuth, the second may be null
+    int port;               //!< port it takes on this computer, or 0
+    bool needs_all_blocks;  //!< whether pruning turns it off
+};
+extern const KnuthService KNUTH_SERVICES[3];
+/**
+ * Adds the options of the services that are on to -knuth, unless they are given
+ * there already. Knuth would not start with some that cannot run now, and then
+ * there would be no Options to turn them off: those are left out, and returned
+ * as the reasons to show.
+ */
+QStringList AddKnuthServices(ArgsManager &args);
 } // namespace NodeChoice
 
 /** Asks which node to run. */
