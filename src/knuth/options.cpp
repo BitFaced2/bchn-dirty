@@ -15,6 +15,7 @@
 #include <util/moneystr.h>
 #include <util/strencodings.h>
 #include <util/system.h>
+#include <validation.h>
 
 #include <algorithm>
 #include <map>
@@ -24,8 +25,6 @@ namespace knuth {
 
 namespace {
 
-    /** The fewest blocks a pruning Knuth node keeps, as BCHN does. */
-    constexpr int PRUNE_KEEP_BLOCKS = 288;
     /** The connections Knuth opens by default. */
     constexpr int64_t OUTBOUND_CONNECTIONS = 32;
 
@@ -41,9 +40,15 @@ namespace {
 
     /** Settings with no counterpart that a user may expect to work. */
     const char *const NOT_FOLLOWED[] = {
-        "-bantime", "-blockmaxsize", "-blocknotify", "-coinstatsindex", "-excessiveblocksize", "-externalip",
-        "-maxuploadtarget", "-rest", "-rpcallowip", "-rpcauth", "-rpcbind", "-txindex", "-uacomment", "-whitelist",
-        "-zmqpubhashtx", "-zmqpubrawblock", "-zmqpubrawtx"};
+        "-bantime", "-blockmaxsize", "-coinstatsindex", "-excessiveblocksize", "-externalip", "-maxuploadtarget",
+        "-rest", "-txindex", "-uacomment", "-whitelist", "-zmqpubhashds", "-zmqpubrawds"};
+
+    /** Topics that both publish, under the same name but for the dot. */
+    const char *const ZMQ_TOPICS[] = {"hashblock", "hashtx", "rawblock", "rawtx"};
+
+    /** Options of Knuth that hold a list. */
+    const std::set<std::string> CAN_REPEAT = {"--chain.checkpoint=", "--net.blacklist=", "--net.peer=",
+                                              "--net.seed=", "--sv2.jd.upstream="};
 
     /** Add the port of the network to a node name without one. */
     std::string WithPort(const std::string &node, const CChainParams &params) {
@@ -56,7 +61,7 @@ namespace {
 } // namespace
 
 bool MakeOptions(const ArgsManager &args, const CChainParams &params, const StandardPolicy &policy,
-                 const fs::path &folder, const RpcLogin *rpc, Options &result, std::string &error) {
+                 const fs::path &folder, Options &result, std::string &error) {
     std::vector<std::string> options;
     std::vector<std::string> notes;
     const auto add = [&options](const std::string &name, const auto &value) {
@@ -147,7 +152,7 @@ bool MakeOptions(const ArgsManager &args, const CChainParams &params, const Stan
     }
 
     // Who may connect to this node.
-    bool listen = args.GetBoolArg("-listen", DEFAULT_LISTEN) && !only_connect && !has_proxy;
+    bool listen = args.GetBoolArg("-listen", DEFAULT_LISTEN && !only_connect) && !has_proxy;
     if (listen && (args.IsArgSet("-bind") || args.IsArgSet("-whitebind"))) {
         // Knuth listens on every address or on none.
         notes.push_back("Knuth cannot listen on the address of -bind or -whitebind alone, so it does not listen.");
@@ -183,17 +188,36 @@ bool MakeOptions(const ArgsManager &args, const CChainParams &params, const Stan
         add("node.mempool_expiry_hours", std::max<int64_t>(args.GetArg("-mempoolexpiry", 0), 0));
     }
 
-    // The RPC server. Knuth has no list of allowed addresses, so it stays on this computer.
-    add_bool("rpc.enabled", rpc != nullptr);
-    if (rpc) {
-        if (rpc->user.empty() || rpc->password.empty()) {
-            error = "Knuth needs both -rpcuser and -rpcpassword, or neither.";
+    // Who is served. The RPC server is the one of this program.
+    add_bool("rpc.enabled", false);
+    add_bool("node.bloom_filters", args.GetBoolArg("-peerbloomfilters", DEFAULT_PEERBLOOMFILTERS));
+    for (const std::string topic : ZMQ_TOPICS) {
+        const std::vector<std::string> addresses = args.GetArgs("-zmqpub" + topic);
+        if (addresses.size() > 1) {
+            error = strprintf("Knuth publishes on one address: give -zmqpub%s once.", topic);
             return false;
         }
-        add("rpc.bind", "127.0.0.1");
-        add("rpc.port", rpc->port);
-        add("rpc.user", rpc->user);
-        add("rpc.password", rpc->password);
+        if (!addresses.empty()) {
+            add("zmq.pub" + topic, addresses.front());
+        }
+    }
+
+    for (const std::string &setting : args.GetArgs("-knuth")) {
+        const size_t equals = setting.find('=');
+        if (equals == 0 || equals == std::string::npos) {
+            error = strprintf("-knuth=%s is not of the form -knuth=<option>=<value>.", setting);
+            return false;
+        }
+        const std::string name = "--" + setting.substr(0, equals + 1);
+        const bool is_taken = std::any_of(options.begin(), options.end(), [&name](const std::string &option) {
+            return option.compare(0, name.size(), name) == 0;
+        });
+        if (is_taken && !CAN_REPEAT.count(name)) {
+            error = strprintf("-knuth=%s: this program sets that option from its own settings, or it is given twice.",
+                              setting);
+            return false;
+        }
+        options.push_back("--" + setting);
     }
 
     for (const char *name : NOT_FOLLOWED) {

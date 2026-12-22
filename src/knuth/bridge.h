@@ -10,11 +10,12 @@
  *
  * Knuth is C++23 and needs a newer compiler than this program, its own Boost
  * and its own libsecp256k1. The library is therefore built on its own, from
- * bridge.cpp and an unmodified Knuth release (contrib/knuth), keeps all of that
+ * bridge.cpp and a pinned Knuth (contrib/knuth), keeps all of that
  * inside, and exports the functions below and nothing else. The program loads
  * it while it runs, so a build or a computer without it still runs BCHN.
  *
  * Only C types cross this interface and no function throws. Strings are UTF-8.
+ * Blocks, headers and transactions are the bytes nodes send each other.
  * Hashes are 32 bytes in the order they have inside a block.
  */
 
@@ -28,7 +29,7 @@
 #endif
 
 /** Raised with every change of the functions or structures below. */
-#define KNUTH_BRIDGE_ABI 1
+#define KNUTH_BRIDGE_ABI 2
 
 #ifdef __cplusplus
 extern "C" {
@@ -72,6 +73,11 @@ typedef struct knuth_bridge_peer {
 
 typedef void (*knuth_bridge_peer_fn)(void *context, const knuth_bridge_peer *peer);
 typedef void (*knuth_bridge_text_fn)(void *context, const char *text, size_t size);
+typedef void (*knuth_bridge_data_fn)(void *context, const uint8_t *data, size_t size);
+typedef void (*knuth_bridge_proof_fn)(void *context, const uint8_t transaction[32], const uint8_t *data, size_t size);
+
+/** For knuth_bridge_get_transactions(): every transaction, whenever it came. */
+#define KNUTH_BRIDGE_ALL_TRANSACTIONS UINT64_MAX
 
 /** KNUTH_BRIDGE_ABI of the library. Check it before any other call. */
 KNUTH_BRIDGE_API uint32_t knuth_bridge_abi(void);
@@ -121,6 +127,41 @@ KNUTH_BRIDGE_API int knuth_bridge_rpc(knuth_bridge *node, const char *request, s
 
 /** Call fn with the name of every JSON-RPC method, in order. */
 KNUTH_BRIDGE_API void knuth_bridge_rpc_methods(knuth_bridge *node, knuth_bridge_text_fn fn, void *context);
+
+/**
+ * Call fn with the header of each connected block from height first on, at most
+ * count of them. Returns 0 when the node does not run. The chain can change
+ * between two calls, so check that each header follows the one before.
+ */
+KNUTH_BRIDGE_API int knuth_bridge_get_headers(knuth_bridge *node, int64_t first, uint32_t count,
+                                              knuth_bridge_data_fn fn, void *context);
+
+/**
+ * Call fn with a stored block, also one that is not on the chain any more.
+ * Returns 0 when the node does not have it.
+ */
+KNUTH_BRIDGE_API int knuth_bridge_get_block(knuth_bridge *node, const uint8_t hash[32], knuth_bridge_data_fn fn,
+                                            void *context);
+
+/**
+ * Call fn with the transactions the mempool accepted after the one numbered
+ * after, in order and at most limit of them, that are still there. Sets last to
+ * the number to ask with next time. Returns 0 when the node does not run.
+ */
+KNUTH_BRIDGE_API int knuth_bridge_get_transactions(knuth_bridge *node, uint64_t after, uint32_t limit,
+                                                   knuth_bridge_data_fn fn, void *context, uint64_t *last);
+
+/** Returns 1 when the mempool has this transaction. */
+KNUTH_BRIDGE_API int knuth_bridge_has_transaction(knuth_bridge *node, const uint8_t hash[32]);
+
+/**
+ * Tell every peer about a transaction of the mempool again. The node tells each
+ * peer once by itself, but not those that connect later.
+ */
+KNUTH_BRIDGE_API int knuth_bridge_announce_transaction(knuth_bridge *node, const uint8_t hash[32]);
+
+/** Call fn with every double spend proof about a transaction of the mempool, and the hash of that transaction. */
+KNUTH_BRIDGE_API int knuth_bridge_get_double_spend_proofs(knuth_bridge *node, knuth_bridge_proof_fn fn, void *context);
 
 #ifdef __cplusplus
 }

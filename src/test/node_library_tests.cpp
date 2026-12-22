@@ -80,20 +80,20 @@ struct KnuthOptions {
     std::string error;
     knuth::Options result;
 
-    explicit KnuthOptions(std::vector<const char *> argv, const std::string &network = CBaseChainParams::MAIN,
-                          const knuth::RpcLogin *rpc = nullptr) {
+    explicit KnuthOptions(std::vector<const char *> argv, const std::string &network = CBaseChainParams::MAIN) {
         ArgsManager args;
         for (const char *name :
-             {"-addnode", "-assumevalid", "-bind", "-connect", "-dnsseed", "-listen", "-maxconnections", "-maxmempool",
-              "-minrelaytxfee", "-onlynet", "-par", "-port", "-proxy", "-proxyrandomize", "-prune", "-rpcauth",
-              "-seednode", "-upgrade12activationtime"}) {
+             {"-addnode", "-assumevalid", "-bind", "-connect", "-dnsseed", "-knuth", "-listen", "-maxconnections",
+              "-maxmempool", "-minrelaytxfee", "-onlynet", "-par", "-peerbloomfilters", "-port", "-proxy",
+              "-proxyrandomize", "-prune", "-seednode", "-txindex", "-upgrade12activationtime", "-zmqpubhashblock",
+              "-zmqpubrawtx"}) {
             args.AddArg(name, "", ArgsManager::ALLOW_ANY, OptionsCategory::OPTIONS);
         }
         argv.insert(argv.begin(), "test");
         std::string parse_error;
         BOOST_REQUIRE_MESSAGE(args.ParseParameters(argv.size(), argv.data(), parse_error), parse_error);
-        ok = knuth::MakeOptions(args, *CreateChainParams(network), DefaultStandardPolicy(network), "/folder", rpc,
-                                result, error);
+        ok = knuth::MakeOptions(args, *CreateChainParams(network), DefaultStandardPolicy(network), "/folder", result,
+                                error);
         BOOST_CHECK_EQUAL(ok, error.empty());
     }
 
@@ -121,7 +121,7 @@ BOOST_AUTO_TEST_CASE(knuth_options_defaults) {
     BOOST_CHECK_EQUAL(options.count("--node.standardness.maximum_transaction_size=1000000"), 1);
     BOOST_CHECK_EQUAL(options.count("--rpc.enabled=false"), 1);
     for (const char *name : {"--net.proxy", "--net.peer", "--net.seed", "--net.outbound_connections",
-                             "--net.host_pool_capacity", "--db.prune_keep_blocks", "--rpc.password"}) {
+                             "--net.host_pool_capacity", "--db.prune_keep_blocks", "--zmq.pubhashblock"}) {
         BOOST_CHECK_MESSAGE(!options.has(name), name);
     }
     BOOST_CHECK(options.result.notes.empty());
@@ -171,6 +171,9 @@ BOOST_AUTO_TEST_CASE(knuth_options_connections) {
     BOOST_CHECK_EQUAL(added.count("--net.inbound_connections=8"), 1);
 
     BOOST_CHECK_EQUAL(KnuthOptions({"-listen=0"}).count("--net.inbound_port=0"), 1);
+    // With -connect it listens only when asked to.
+    BOOST_CHECK_EQUAL(KnuthOptions({"-connect=192.0.2.1"}).count("--net.inbound_port=0"), 1);
+    BOOST_CHECK_EQUAL(KnuthOptions({"-connect=192.0.2.1", "-listen=1"}).count("--net.inbound_port=8333"), 1);
     BOOST_CHECK_EQUAL(KnuthOptions({"-dnsseed=0"}).count("--net.host_pool_capacity=0"), 1);
     // Listening on one address only is not possible: it does not listen on all.
     const KnuthOptions bind({"-bind=192.0.2.1"});
@@ -215,21 +218,40 @@ BOOST_AUTO_TEST_CASE(knuth_options_chain_and_policy) {
                       1);
 }
 
-BOOST_AUTO_TEST_CASE(knuth_options_rpc) {
-    const knuth::RpcLogin login{8332, "user", "password"};
-    const KnuthOptions options({"-rpcauth=x"}, CBaseChainParams::MAIN, &login);
+BOOST_AUTO_TEST_CASE(knuth_options_services) {
+    // The RPC server is the one of this program, so that wallets and clients find the same with either node.
+    BOOST_CHECK_EQUAL(KnuthOptions({}).count("--rpc.enabled=false"), 1);
+    BOOST_CHECK_EQUAL(KnuthOptions({}).count("--node.bloom_filters=true"), 1);
+    BOOST_CHECK_EQUAL(KnuthOptions({"-peerbloomfilters=0"}).count("--node.bloom_filters=false"), 1);
+    const KnuthOptions zmq({"-zmqpubhashblock=tcp://127.0.0.1:28332", "-zmqpubrawtx=tcp://127.0.0.1:28333"});
+    BOOST_REQUIRE(zmq.ok);
+    BOOST_CHECK_EQUAL(zmq.count("--zmq.pubhashblock=tcp://127.0.0.1:28332"), 1);
+    BOOST_CHECK_EQUAL(zmq.count("--zmq.pubrawtx=tcp://127.0.0.1:28333"), 1);
+    BOOST_CHECK(!zmq.has("--zmq.pubhashtx"));
+    BOOST_CHECK(!KnuthOptions({"-zmqpubrawtx=tcp://127.0.0.1:1", "-zmqpubrawtx=tcp://127.0.0.1:2"}).ok);
+    // What Knuth does not have goes to the log.
+    BOOST_CHECK_EQUAL(KnuthOptions({"-txindex=1"}).result.notes.size(), 1U);
+}
+
+BOOST_AUTO_TEST_CASE(knuth_options_of_its_own) {
+    const KnuthOptions options({"-knuth=node.wallet_electrum=127.0.0.1:50001", "-knuth=sv2.enabled=true",
+                                "-knuth=net.peer=192.0.2.1:8333", "-knuth=net.peer=192.0.2.2:8333"});
     BOOST_REQUIRE(options.ok);
-    BOOST_CHECK_EQUAL(options.count("--rpc.enabled=true"), 1);
-    BOOST_CHECK_EQUAL(options.count("--rpc.bind=127.0.0.1"), 1);
-    BOOST_CHECK_EQUAL(options.count("--rpc.port=8332"), 1);
-    BOOST_CHECK_EQUAL(options.count("--rpc.user=user"), 1);
-    BOOST_CHECK_EQUAL(options.count("--rpc.password=password"), 1);
-    BOOST_CHECK_EQUAL(options.result.notes.size(), 1U);
-    // Knuth would write a cookie of its own for an empty user name.
-    const knuth::RpcLogin no_user{8332, "", "password"};
-    BOOST_CHECK(!KnuthOptions({}, CBaseChainParams::MAIN, &no_user).ok);
-    const knuth::RpcLogin no_password{8332, "user", ""};
-    BOOST_CHECK(!KnuthOptions({}, CBaseChainParams::MAIN, &no_password).ok);
+    BOOST_CHECK_EQUAL(options.count("--node.wallet_electrum=127.0.0.1:50001"), 1);
+    BOOST_CHECK_EQUAL(options.count("--sv2.enabled=true"), 1);
+    BOOST_CHECK_EQUAL(options.count("--net.peer=192.0.2.1:8333"), 1);
+    BOOST_CHECK_EQUAL(options.count("--net.peer=192.0.2.2:8333"), 1);
+    for (const char *const refused : {"-knuth", "-knuth=sv2.enabled", "-knuth==1"}) {
+        BOOST_CHECK_MESSAGE(!KnuthOptions({refused}).ok, refused);
+    }
+    // One setting for one thing: the network, the folder and the proxy of this program are not changed behind it.
+    BOOST_CHECK(!KnuthOptions({"-knuth=network=chipnet"}).ok);
+    BOOST_CHECK(!KnuthOptions({"-knuth=db.directory=/elsewhere"}).ok);
+    BOOST_CHECK(!KnuthOptions({"-knuth=rpc.enabled=true"}).ok);
+    BOOST_CHECK(!KnuthOptions({"-proxy=127.0.0.1:9050", "-knuth=net.proxy=127.0.0.1:1"}).ok);
+    BOOST_CHECK(!KnuthOptions({"-knuth=sv2.port=1", "-knuth=sv2.port=2"}).ok);
+    // The name has to be the same, not its beginning.
+    BOOST_CHECK(KnuthOptions({"-proxy=127.0.0.1:9050", "-knuth=net.prox=1"}).ok);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

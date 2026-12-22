@@ -22,13 +22,18 @@
 #include <utility>
 #include <vector>
 
+#include <asio/as_tuple.hpp>
 #include <asio/co_spawn.hpp>
+#include <asio/detached.hpp>
+#include <asio/strand.hpp>
+#include <asio/use_awaitable.hpp>
 #include <asio/use_future.hpp>
 
 #include <kth/domain/version.hpp>
 #include <kth/node.hpp>
 #include <kth/node/executor/executor.hpp>
 #include <kth/node/mining/job_store.hpp>
+#include <kth/node/mining/work_changes.hpp>
 #include <kth/node/parser.hpp>
 #include <kth/node/rpc/dispatch.hpp>
 
@@ -45,6 +50,27 @@ void Tell(knuth_bridge_text_fn fn, void *context, std::string_view text) {
     if (fn) {
         fn(context, text.data(), text.size());
     }
+}
+
+void Give(knuth_bridge_data_fn fn, void *context, kth::data_chunk const &data) {
+    fn(context, data.data(), data.size());
+}
+
+// The bytes of an object of Knuth, as nodes send it to each other.
+template <typename Object, typename... Format>
+kth::data_chunk ToBytes(Object const &object, Format... format) {
+    kth::data_chunk bytes(object.serialized_size(format...));
+    kth::byte_writer writer(bytes);
+    if (!object.to_data(writer, format...)) {
+        bytes.clear();
+    }
+    return bytes;
+}
+
+kth::hash_digest ToHash(uint8_t const *bytes) {
+    kth::hash_digest hash;
+    std::copy_n(bytes, hash.size(), hash.begin());
+    return hash;
 }
 
 void CopyHash(kth::hash_digest const &hash, uint8_t (&out)[32]) {
@@ -108,8 +134,11 @@ struct knuth_bridge {
         // the node: those stay until its threads are gone.
         template <typename T>
         std::optional<T> Wait(::asio::awaitable<T> awaitable) const {
-            auto future = ::asio::co_spawn(node->network().thread_pool().get_executor(), std::move(awaitable),
-                                           ::asio::use_future);
+            return Wait(node->network().thread_pool().get_executor(), std::move(awaitable));
+        }
+        template <typename Executor, typename T>
+        std::optional<T> Wait(Executor const &executor, ::asio::awaitable<T> awaitable) const {
+            auto future = ::asio::co_spawn(executor, std::move(awaitable), ::asio::use_future);
             while (future.wait_for(STOP_CHECK_INTERVAL) != std::future_status::ready) {
                 std::lock_guard lock(bridge.mutex);
                 if (!bridge.running) {
@@ -124,18 +153,54 @@ struct knuth_bridge {
         kth::node::full_node::ptr node;
     };
 
+    // Wake the requests that wait for new work, a held getblocktemplate, on
+    // each new block and each new transaction. The bell belongs to the strand.
+    void WatchWork() {
+        auto const node = executor.node();
+        auto &chain = node->chain();
+        strand.emplace(::asio::make_strand(::asio::any_io_executor(node->network().thread_pool().get_executor())));
+        views = chain.subscribe_chain_view();
+        transactions = chain.subscribe_transaction();
+        ::asio::co_spawn(*strand, RingOn(views), ::asio::detached);
+        ::asio::co_spawn(*strand, RingOn(transactions), ::asio::detached);
+    }
+
+    template <typename Channel>
+    ::asio::awaitable<void> RingOn(Channel channel) {
+        while (channel) {
+            auto const received = co_await channel->async_receive(::asio::as_tuple(::asio::use_awaitable));
+            if (std::get<0>(received)) {
+                co_return;
+            }
+            bell.ring();
+        }
+    }
+
     void Stop() {
         {
             std::unique_lock lock(mutex);
             running = false;
             calls_changed.wait(lock, [this] { return calls == 0; });
         }
+        if (auto const node = executor.node(); node && strand) {
+            node->chain().unsubscribe_chain_view(views);
+            node->chain().unsubscribe_transaction(transactions);
+        }
+        // They belong to the threads of the node, which end with it.
+        transactions.reset();
+        views.reset();
+        strand.reset();
         executor.stop();
     }
 
     kth::node::executor executor;
     kth::node::rpc::dispatcher dispatcher;
     kth::node::mining::job_store jobs;
+    kth::node::mining::work_bell bell;
+    // The requests run on it, as on the one thread of Knuth's own RPC server.
+    std::optional<::asio::strand<::asio::any_io_executor>> strand;
+    kth::blockchain::block_chain::view_channel_ptr views;
+    kth::blockchain::block_chain::transaction_channel_ptr transactions;
 
     std::mutex mutex;
     std::condition_variable calls_changed;
@@ -147,9 +212,9 @@ struct knuth_bridge {
 namespace {
 
 ::asio::awaitable<std::string> AnswerRequest(knuth_bridge &bridge, kth::node::full_node &node, std::string request) {
-    // No connection to watch and no bell for new work: a request that waits for
-    // work ends at its deadline.
-    kth::node::rpc::method_context context{node.chain(), bridge.jobs, &node.network(), bridge.started};
+    // No connection to watch: a request that waits for work ends when it has
+    // some, or when the node stops.
+    kth::node::rpc::method_context context{node.chain(), bridge.jobs, &node.network(), bridge.started, &bridge.bell};
     co_return co_await bridge.dispatcher.handle(context, request);
 }
 
@@ -159,6 +224,33 @@ namespace {
         co_return false;
     }
     peer->stop();
+    co_return true;
+}
+
+// Knuth hands a transaction only to the peers it was announced to. Which those
+// are is kept with each peer, on the strand of that peer.
+::asio::awaitable<void> AnnounceTo(kth::network::peer_session::ptr peer, kth::domain::message::inventory message) {
+    auto const version = peer->peer_version();
+    auto &known = peer->tx_inventory();
+    if (peer->stopped() || !version || !(version->relay() || known.relay_requested())) {
+        co_return;
+    }
+    for (auto const &item : message.inventories()) {
+        known.add_announced(item.hash());
+    }
+    (void)co_await peer->send(message);
+}
+
+::asio::awaitable<bool> AnnounceTransaction(kth::node::full_node &node, kth::hash_digest hash) {
+    using kth::domain::message::inventory;
+    auto const message = inventory::create(kth::hash_list{hash}, inventory::type_id::transaction);
+    if (!message) {
+        co_return false;
+    }
+    auto const peers = co_await node.network().peers().all();
+    for (auto const &peer : peers) {
+        co_await ::asio::co_spawn(peer->get_executor(), AnnounceTo(peer, *message), ::asio::use_awaitable);
+    }
     co_return true;
 }
 
@@ -217,6 +309,7 @@ int knuth_bridge_start(knuth_bridge *node, knuth_bridge_text_fn on_error, void *
             Tell(on_error, context, ec.message());
             return 0;
         }
+        node->WatchWork();
         std::lock_guard lock(node->mutex);
         node->running = true;
         return 1;
@@ -347,7 +440,7 @@ int knuth_bridge_rpc(knuth_bridge *bridge, const char *request, size_t size, knu
         if (!node) {
             return 0;
         }
-        auto const response = node.Wait(AnswerRequest(*bridge, *node, std::string(request, size)));
+        auto const response = node.Wait(*bridge->strand, AnswerRequest(*bridge, *node, std::string(request, size)));
         if (!response) {
             return 0;
         }
@@ -365,5 +458,145 @@ void knuth_bridge_rpc_methods(knuth_bridge *bridge, knuth_bridge_text_fn fn, voi
         }
     } catch (...) {
         // The methods named so far are still methods.
+    }
+}
+
+int knuth_bridge_get_headers(knuth_bridge *bridge, int64_t first, uint32_t count, knuth_bridge_data_fn fn,
+                             void *context) {
+    try {
+        knuth_bridge::Call const node(*bridge);
+        if (!node || first < 0) {
+            return 0;
+        }
+        auto const &chain = (*node).chain();
+        auto const &headers = chain.headers();
+        auto const view = chain.chain_view();
+        if (!view) {
+            return 0;
+        }
+        auto const end = std::min(first + int64_t(count), int64_t(view->connected_tip_height) + 1);
+        if (first >= end) {
+            return 1;
+        }
+        // Down from the connected tip: the best headers can be on another
+        // branch, whose blocks are still to come.
+        auto const last = headers.get_ancestor(headers.find(view->tip_hash), int32_t(end - 1));
+        std::vector<kth::database::header_index::index_t> wanted;
+        wanted.reserve(size_t(end - first));
+        headers.traverse_back(last, size_t(end - first), [&wanted](auto index) {
+            wanted.push_back(index);
+        });
+        if (wanted.size() != size_t(end - first)) {
+            return 0;
+        }
+        std::ranges::reverse(wanted);
+        for (auto const index : wanted) {
+            Give(fn, context, ToBytes(headers.get_header(index), true));
+        }
+        return 1;
+    } catch (...) {
+        return 0;
+    }
+}
+
+int knuth_bridge_get_block(knuth_bridge *bridge, const uint8_t hash[32], knuth_bridge_data_fn fn, void *context) {
+    try {
+        knuth_bridge::Call const node(*bridge);
+        if (!node) {
+            return 0;
+        }
+        auto const &chain = (*node).chain();
+        auto const &headers = chain.headers();
+        auto const wanted = ToHash(hash);
+        auto const index = headers.find(wanted);
+        if (index == headers.null_index) {
+            return 0;
+        }
+        auto const height = headers.get_height(index);
+        if (headers.active_at(height) == index) {
+            // As it is stored. The caller checks the hash: the chain may have
+            // changed since the line above.
+            if (auto const raw = chain.fetch_blocks_raw(uint32_t(height), uint32_t(height)); raw && !raw->empty()) {
+                Give(fn, context, raw->front());
+                return 1;
+            }
+            return 0;
+        }
+        auto const block = node.Wait(chain.fetch_block(wanted));
+        if (!block || !*block) {
+            return 0;
+        }
+        Give(fn, context, ToBytes<kth::domain::chain::block>(*(*block)->first));
+        return 1;
+    } catch (...) {
+        return 0;
+    }
+}
+
+int knuth_bridge_get_transactions(knuth_bridge *bridge, uint64_t after, uint32_t limit, knuth_bridge_data_fn fn,
+                                  void *context, uint64_t *last) {
+    try {
+        knuth_bridge::Call const node(*bridge);
+        if (!node) {
+            return 0;
+        }
+        auto &chain = (*node).chain();
+        bool const all = after == KNUTH_BRIDGE_ALL_TRANSACTIONS;
+        auto const admitted =
+            node.Wait(all ? chain.mempool_snapshot() : chain.mempool_admitted_after(after, limit));
+        if (!admitted) {
+            return 0;
+        }
+        for (auto const &entry : admitted->entries) {
+            Give(fn, context, ToBytes(*entry.tx, true));
+        }
+        // A full answer may have left some out: go on after its last one.
+        *last = !all && admitted->entries.size() >= limit ? admitted->entries.back().entry_id : admitted->last;
+        return 1;
+    } catch (...) {
+        return 0;
+    }
+}
+
+int knuth_bridge_has_transaction(knuth_bridge *bridge, const uint8_t hash[32]) {
+    try {
+        knuth_bridge::Call const node(*bridge);
+        return node && (*node).chain().get_mempool_transaction(ToHash(hash)).has_value();
+    } catch (...) {
+        return 0;
+    }
+}
+
+int knuth_bridge_announce_transaction(knuth_bridge *bridge, const uint8_t hash[32]) {
+    try {
+        knuth_bridge::Call const node(*bridge);
+        return node && node.Wait(AnnounceTransaction(*node, ToHash(hash))).value_or(false);
+    } catch (...) {
+        return 0;
+    }
+}
+
+int knuth_bridge_get_double_spend_proofs(knuth_bridge *bridge, knuth_bridge_proof_fn fn, void *context) {
+    try {
+        knuth_bridge::Call const node(*bridge);
+        if (!node) {
+            return 0;
+        }
+        auto const proofs = node.Wait((*node).chain().fetch_ds_proofs());
+        if (!proofs || !*proofs) {
+            return 0;
+        }
+        auto const &pool = (*node).chain().mempool_ref();
+        for (auto const &proof : **proofs) {
+            auto const transaction = pool.spender({proof->out_point().hash(), proof->out_point().index()});
+            if (!transaction) {
+                continue;
+            }
+            auto const bytes = ToBytes(*proof, 0);
+            fn(context, transaction->data(), bytes.data(), bytes.size());
+        }
+        return 1;
+    } catch (...) {
+        return 0;
     }
 }

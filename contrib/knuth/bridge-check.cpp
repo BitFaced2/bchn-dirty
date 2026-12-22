@@ -34,6 +34,10 @@ void Count(void *context, const char *, size_t) {
     ++*static_cast<int *>(context);
 }
 
+void AppendBytes(void *context, const uint8_t *data, size_t size) {
+    static_cast<std::string *>(context)->append(reinterpret_cast<const char *>(data), size);
+}
+
 template <typename Function>
 Function Find(void *library, const char *name) {
     void *const function = dlsym(library, name);
@@ -68,6 +72,12 @@ int main(int argc, char *argv[]) {
     FIND(knuth_bridge_disconnect);
     FIND(knuth_bridge_rpc);
     FIND(knuth_bridge_rpc_methods);
+    FIND(knuth_bridge_get_headers);
+    FIND(knuth_bridge_get_block);
+    FIND(knuth_bridge_get_transactions);
+    FIND(knuth_bridge_has_transaction);
+    FIND(knuth_bridge_announce_transaction);
+    FIND(knuth_bridge_get_double_spend_proofs);
     Check(knuth_bridge_abi() == KNUTH_BRIDGE_ABI, "same interface");
     std::printf("Knuth %s\n", knuth_bridge_version());
 
@@ -78,6 +88,7 @@ int main(int argc, char *argv[]) {
         Check(is_refused && !error.empty(), std::string("refuses ") + refused + ": " + error);
     }
 
+    // One option of each part this library is built with.
     const std::vector<std::string> options = {
         "--network=regtest",
         "--db.directory=" + folder + "/chain",
@@ -89,6 +100,13 @@ int main(int argc, char *argv[]) {
         "--net.host_pool_capacity=0",
         "--net.proxy=127.0.0.1:9050",
         "--rpc.enabled=false",
+        "--node.bloom_filters=true",
+        "--node.compact_filters=true",
+        "--node.wallet_electrum=127.0.0.1:0",
+        "--net.i2psam=127.0.0.1:7656",
+        "--sv2.enabled=true",
+        "--sv2.port=0",
+        "--zmq.pubhashblock=tcp://127.0.0.1:28399",
     };
     std::vector<const char *> arguments;
     for (const std::string &option : options) {
@@ -121,10 +139,38 @@ int main(int argc, char *argv[]) {
         Check(knuth_bridge_rpc(node, request.data(), request.size(), &Append, &response), "answers a request");
         Check(response.find("\"result\":0") != std::string::npos, response);
 
+        std::string headers;
+        Check(knuth_bridge_get_headers(node, 0, 10, &AppendBytes, &headers) && headers.size() == 80,
+              "has the header of the first block");
+        headers.clear();
+        Check(knuth_bridge_get_headers(node, 1, 10, &AppendBytes, &headers) && headers.empty(), "and no other");
+        std::string block;
+        Check(knuth_bridge_get_block(node, status.block_hash, &AppendBytes, &block) && block.size() > 80,
+              "has the first block");
+        const uint8_t unknown[32] = {1};
+        Check(!knuth_bridge_get_block(node, unknown, &AppendBytes, &block), "has no other block");
+        std::string transactions;
+        uint64_t last = 1;
+        Check(knuth_bridge_get_transactions(node, KNUTH_BRIDGE_ALL_TRANSACTIONS, 10, &AppendBytes, &transactions,
+                                            &last) &&
+                  transactions.empty() && last == 0,
+              "gives every transaction of the empty mempool");
+        Check(knuth_bridge_get_transactions(node, last, 10, &AppendBytes, &transactions, &last) &&
+                  transactions.empty() && last == 0,
+              "and goes on from there");
+        Check(!knuth_bridge_has_transaction(node, unknown), "does not have an unknown transaction");
+        Check(knuth_bridge_announce_transaction(node, unknown), "announces to nobody");
+        Check(knuth_bridge_get_double_spend_proofs(
+                  node, [](void *, const uint8_t[32], const uint8_t *, size_t) {}, nullptr),
+              "lists its double spend proofs");
+
         Check(!knuth_bridge_wait_ended(node, 100), "keeps running");
         knuth_bridge_stop(node);
         Check(!knuth_bridge_get_status(node, &status), "no status after the stop");
         Check(!knuth_bridge_rpc(node, request.data(), request.size(), &Append, &response), "no answer after the stop");
+        Check(!knuth_bridge_get_headers(node, 0, 1, &AppendBytes, &headers) &&
+                  !knuth_bridge_has_transaction(node, unknown),
+              "nor any data");
         knuth_bridge_destroy(node);
     }
     std::printf("all checks passed\n");

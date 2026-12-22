@@ -128,7 +128,13 @@ std::unique_ptr<const Library> LoadLibraryFile(const std::string &path, std::str
         !Find(handle, "knuth_bridge_get_peers", library->get_peers) ||
         !Find(handle, "knuth_bridge_disconnect", library->disconnect) ||
         !Find(handle, "knuth_bridge_rpc", library->rpc) ||
-        !Find(handle, "knuth_bridge_rpc_methods", library->rpc_methods)) {
+        !Find(handle, "knuth_bridge_rpc_methods", library->rpc_methods) ||
+        !Find(handle, "knuth_bridge_get_headers", library->get_headers) ||
+        !Find(handle, "knuth_bridge_get_block", library->get_block) ||
+        !Find(handle, "knuth_bridge_get_transactions", library->get_transactions) ||
+        !Find(handle, "knuth_bridge_has_transaction", library->has_transaction) ||
+        !Find(handle, "knuth_bridge_announce_transaction", library->announce_transaction) ||
+        !Find(handle, "knuth_bridge_get_double_spend_proofs", library->get_double_spend_proofs)) {
         reason = strprintf("%s is incomplete", path);
         return nullptr;
     }

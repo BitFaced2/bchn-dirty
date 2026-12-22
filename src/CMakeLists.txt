@@ -573,6 +573,8 @@ add_library(server
   interfaces/handler.cpp
   interfaces/knuth.cpp
   interfaces/node.cpp
+  knuth/client.cpp
+  knuth/follower.cpp
   knuth/library.cpp
   knuth/options.cpp
   mapport.cpp

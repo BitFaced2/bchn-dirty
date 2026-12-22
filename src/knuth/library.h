@@ -28,6 +28,12 @@ struct Library {
     decltype(&knuth_bridge_disconnect) disconnect;
     decltype(&knuth_bridge_rpc) rpc;
     decltype(&knuth_bridge_rpc_methods) rpc_methods;
+    decltype(&knuth_bridge_get_headers) get_headers;
+    decltype(&knuth_bridge_get_block) get_block;
+    decltype(&knuth_bridge_get_transactions) get_transactions;
+    decltype(&knuth_bridge_has_transaction) has_transaction;
+    decltype(&knuth_bridge_announce_transaction) announce_transaction;
+    decltype(&knuth_bridge_get_double_spend_proofs) get_double_spend_proofs;
 };
 
 /** Load a library file. Returns nullptr and the reason when it does not work here. */
@@ -35,8 +41,8 @@ std::unique_ptr<const Library> LoadLibraryFile(const std::string &path, std::str
 
 /**
  * The library that comes with this program: the file of -knuthlibrary, or else LIBRARY_NAME in the folder of the
- * program or in the lib folder beside it (Frameworks in a macOS app). Loaded once and kept until the program ends. Returns nullptr and the reason
- * when there is none or it does not work here.
+ * program or in the lib folder beside it (Frameworks in a macOS app). Loaded once and kept until the program ends.
+ * Returns nullptr and the reason when there is none or it does not work here.
  */
 const Library *GetLibrary(std::string &reason);
 

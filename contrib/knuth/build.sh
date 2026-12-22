@@ -22,12 +22,13 @@
 export LC_ALL=C
 set -euo pipefail
 
-# The Knuth release that is built. The commit is what is fetched and checked,
-# the version only names it. Move both together, and read what changed in the
+# The Knuth that is built: the 1.11 line with the changes proposed to it, merged
+# (contrib/knuth/README.md). The commit is what is fetched and checked, the
+# version only names it. Move both together, and read what changed in the
 # headers src/knuth/bridge.cpp includes.
 KNUTH_VERSION=1.11.0
-KNUTH_COMMIT=5af8c1da23a5271cd8955a391cf3407dce41e4ce
-KNUTH_REPO=https://github.com/k-nuth/kth.git
+KNUTH_COMMIT=6c811660e435d88e121a65a9dbbee5e308aaee01
+KNUTH_REPO=https://github.com/CyberAshven/kth.git
 
 if [ $# -ne 1 ]; then
     echo "usage: $0 OUTPUT_DIR" >&2
@@ -66,6 +67,12 @@ options=(
     -o "kth/*:currency=BCH"
     -o "kth/*:rpc=jsonrpc"
     -o "kth/*:socks5=True"
+    -o "kth/*:i2p=True"
+    -o "kth/*:neutrino=True"
+    -o "kth/*:bloom_filters=True"
+    -o "kth/*:wallet=True"
+    -o "kth/*:sv2=True"
+    -o "kth/*:zmq=True"
     -o "kth/*:shared=False"
     -o "kth/*:fPIC=True"
     -o "kth/*:tests=False"

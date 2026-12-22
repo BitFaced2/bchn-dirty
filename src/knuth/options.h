@@ -15,12 +15,8 @@ struct StandardPolicy;
 
 namespace knuth {
 
-/** The address, user name and password of the RPC server. */
-struct RpcLogin {
-    int port;
-    std::string user;
-    std::string password;
-};
+/** The fewest blocks a pruning Knuth node keeps, as BCHN does. */
+constexpr int PRUNE_KEEP_BLOCKS = 288;
 
 /** The settings of this program as options of Knuth. */
 struct Options {
@@ -32,12 +28,11 @@ struct Options {
 /**
  * Translate the settings of this program to options of Knuth. A setting that keeps the user private or decides which
  * chain is followed is never dropped: when Knuth cannot follow one, this returns false and the reason, and the node
- * must not start.
+ * must not start. What only Knuth has is set with -knuth=<option>=<value>.
  *
  * @param[in] folder  where Knuth keeps its data, already made. Its own files stay apart from those of BCHN.
- * @param[in] rpc     login of the RPC server, or nullptr to run without one
  */
 bool MakeOptions(const ArgsManager &args, const CChainParams &params, const StandardPolicy &policy,
-                 const fs::path &folder, const RpcLogin *rpc, Options &options, std::string &error);
+                 const fs::path &folder, Options &options, std::string &error);
 
 } // namespace knuth
