@@ -12,6 +12,7 @@
 #include <netaddress.h>
 #include <netbase.h>
 #include <qt/guiutil.h>
+#include <rpc/protocol.h>
 #include <torcontrol.h>
 #include <univalue.h>
 #include <util/system.h>
@@ -743,8 +744,8 @@ QString PickaxeLauncher::blockNotices() {
                     QString::fromStdString(notifier["address"].get_str()));
             }
         }
-    } catch (const UniValue &) {
-        // Built without ZMQ: the call does not exist.
+    } catch (const JSONRPCError &) {
+        // Built without ZMQ, or a node without it: the call does not exist.
     } catch (const std::exception &) {
     }
     return QStringLiteral("off");
@@ -813,14 +814,11 @@ bool PickaxeLauncher::payoutAddress(QString &out) {
             throw std::runtime_error("the wallet gave no valid address");
         }
         out = QString::fromStdString(EncodeCashAddr(dest, Params()));
-    } catch (const UniValue &error) {
+    } catch (const JSONRPCError &error) {
         QMessageBox::warning(
             m_parent, tr("MINE"),
             tr("Could not get an address from %1: %2. Pickaxe will ask for one.")
-                .arg(name, QString::fromStdString(
-                               error["message"].isStr()
-                                   ? error["message"].get_str()
-                                   : UniValue::stringify(error))));
+                .arg(name, QString::fromStdString(error.message)));
         return true;
     } catch (const std::exception &error) {
         QMessageBox::warning(

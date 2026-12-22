@@ -4,7 +4,9 @@
 
 An unofficial UI mod of [Bitcoin Cash Node](https://bitcoincashnode.org/) v29.0.0 by [@Bit_Faced](https://x.com/Bit_Faced).
 
-**Same consensus, wallet, and networking code as mainline BCHN — only the Qt GUI is different.**
+**One Bitcoin Cash program, and you choose the node that runs in it: Bitcoin Cash Node or [Knuth](https://github.com/k-nuth/kth).** The wallet, the screens, the console, the JSON-RPC server, MINE and P2Pool are the same with both. The program asks before the first start, and Settings → Options changes the choice.
+
+With Bitcoin Cash Node, the consensus and networking code is that of mainline BCHN. With Knuth, that code is Knuth's own: [contrib/knuth](contrib/knuth/README.md) says which version, what it can serve to other programs, and where it runs (Linux x64 and macOS 26, not Windows yet).
 
 ## Download
 
@@ -14,7 +16,7 @@ From the [Releases page](https://github.com/BitFaced2/bchn-dirty/releases):
 | --- | --- |
 | Windows x64 | `bchn_dirty.exe` |
 | Linux x64 | `bchn_dirty_linux_x64.tar.gz` |
-| macOS x64 | `bchn_dirty_mac.dmg` |
+| macOS (Apple Silicon) | `bchn_dirty_mac.dmg` |
 
 Verify the SHA256 checksum listed in the release notes before running.
 
@@ -30,10 +32,11 @@ sha256sum <file>
 
 ## What changed vs mainline BCHN
 
-Only files under `src/qt/` (plus one `depends/` build fix) — no changes to consensus, wallet, mempool, RPC, P2P, or any code that touches money or the chain.
+No changes to the consensus rules or the P2P code. Outside `src/qt/`, the changes are the transaction policy options (`src/policy/`) and Knuth as a second node (`src/knuth/`, `src/interfaces/`, and the places where the wallet asks its node for blocks and coins).
 
 - Global QSS theme: near-black background, green primary (`#0AC18E`), purple accent (`#9D4EDD`)
 - Bundled fonts (Inter / Rajdhani / JetBrains Mono) so no system install needed; Orbitron is used when it is installed on the system
+- A choice of node: Bitcoin Cash Node or Knuth, with the same wallet
 - Overview page rebuilt as a single dashboard: Balances + Node cockpit on top, Send + Receive side-by-side, full transaction history below
 - Frameless custom title bar
 - Cockpit block-count widget with a huge Orbitron block number

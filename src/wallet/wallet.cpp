@@ -407,6 +407,7 @@ void CWallet::UpdateTimeFirstKey(int64_t nCreateTime) {
     } else if (!nTimeFirstKey || nCreateTime < nTimeFirstKey) {
         nTimeFirstKey = nCreateTime;
     }
+    chain().source().needBlocks(nTimeFirstKey);
 }
 
 bool CWallet::AddCScriptWithBatch(WalletBatch &batch, const CScript &redeemScript, bool is_p2sh_32, bool chipVmLimitsEnabled) {
@@ -1358,6 +1359,8 @@ void CWallet::BlockUntilSyncedToCurrentChain() {
     AssertLockNotHeld(cs_main);
     AssertLockNotHeld(cs_wallet);
 
+    chain().source().waitForNode();
+
     {
         // Skip the queue-draining stuff if we know we're caught up with
         // ::ChainActive().Tip()...
@@ -2046,6 +2049,7 @@ bool CWalletTx::RelayWalletTransaction(interfaces::Chain::Lock &locked_chain,
                 [&inv](const NodeRef &pnode) { pnode->PushInventory(inv); });
             return true;
         }
+        return pwallet->chain().source().relayTransaction(GetId());
     }
 
     return false;
@@ -2286,7 +2290,7 @@ DoubleSpendProof CWalletTx::GetDsProof() const {
     }
 
     // get dsproof from mempool
-    const auto dsOpt = g_mempool.getDoubleSpendProof(this->tx->GetId());
+    const auto dsOpt = pwallet->chain().source().getDoubleSpendProof(this->tx->GetId());
     if (dsOpt.has_value()) {
         dsProofCached = *dsOpt;
         fDsProofCached = true;
@@ -4842,6 +4846,7 @@ std::shared_ptr<CWallet> CWallet::CreateWalletFromFile(
 
     // Register with the validation interface. It's ok to do this after rescan
     // since we're still holding cs_main.
+    chain.source().needBlocks(walletInstance->nTimeFirstKey);
     RegisterValidationInterface(walletInstance.get());
 
     walletInstance->SetBroadcastTransactions(
@@ -4923,17 +4928,12 @@ bool CMerkleTx::IsImmatureCoinBase(
 bool CWalletTx::AcceptToMemoryPool(interfaces::Chain::Lock &locked_chain,
                                    const Amount nAbsurdFee,
                                    CValidationState &state) {
-    // Temporary, for AcceptToMemoryPool below. Removed in upcoming commit.
-    LockAnnotation lock(::cs_main);
-
     // We must set fInMempool here - while it will be re-set to true by the
     // entered-mempool callback, if we did not there would be a race where a
     // user could call sendmoney in a loop and hit spurious out of funds errors
     // because we think that this newly generated transaction's change is
     // unavailable as we're not yet aware that it is in the mempool.
-    bool ret = ::AcceptToMemoryPool(GetConfig(), g_mempool, state, tx,
-                                    nullptr /* pfMissingInputs */,
-                                    false /* bypass_limits */, nAbsurdFee);
+    bool ret = pwallet->chain().source().submitTransaction(tx, nAbsurdFee, state);
     fInMempool |= ret;
     return ret;
 }

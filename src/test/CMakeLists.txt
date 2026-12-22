@@ -254,6 +254,7 @@ add_boost_unit_tests_to_suite(bitcoin test_bitcoin
     inv_tests.cpp
     key_io_tests.cpp
     key_tests.cpp
+    knuth_follower_tests.cpp
     lcg_tests.cpp
     libauth_tests.cpp
     logging_tests.cpp

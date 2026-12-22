@@ -571,7 +571,12 @@ add_library(server
   init.cpp
   interfaces/chain.cpp
   interfaces/handler.cpp
+  interfaces/knuth.cpp
   interfaces/node.cpp
+  knuth/client.cpp
+  knuth/follower.cpp
+  knuth/library.cpp
+  knuth/options.cpp
   mapport.cpp
   merkleblock.cpp
   miner.cpp
@@ -621,6 +626,7 @@ target_link_libraries(server
   bitcoinconsensus
   leveldb
   memenv
+  ${CMAKE_DL_LIBS}
 )
 
 if(NOT ${CMAKE_SYSTEM_NAME} MATCHES "Windows")

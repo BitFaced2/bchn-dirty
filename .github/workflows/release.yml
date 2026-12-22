@@ -19,8 +19,55 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Knuth as a node library. Built apart from the programs because it needs a
+  # newer compiler than they do.
+  knuth:
+    name: Build Knuth ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    container: ${{ matrix.container }}
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux
+            runner: ubuntu-24.04
+            container: kthnode/gcc16-ubuntu24.04@sha256:cde0d8a8b911ba290e4019fa4fac81723c7cae93cd864e509fd93a7c05d25dfe
+          - platform: macos-arm64
+            runner: macos-26
+            container: ''
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Restore the library
+        id: library-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: knuth-library
+          key: knuth-${{ matrix.platform }}-${{ hashFiles('contrib/knuth/**', '!contrib/knuth/README.md', 'src/knuth/bridge.*', '.github/workflows/release.yml') }}
+
+      - name: Build the library
+        if: steps.library-cache.outputs.cache-hit != 'true'
+        run: contrib/github/release-knuth.sh knuth-library
+
+      - name: Save the library
+        if: steps.library-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: knuth-library
+          key: ${{ steps.library-cache.outputs.cache-primary-key }}
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: knuth-${{ matrix.platform }}
+          path: knuth-library/*
+          if-no-files-found: error
+
   build:
     name: Build ${{ matrix.platform }}
+    needs: knuth
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 300
     strategy:
@@ -66,9 +113,18 @@ jobs:
             depends/sources
           key: ${{ steps.depends-cache.outputs.cache-primary-key }}
 
+      # An artifact does not keep file modes; release-build.sh sets them.
+      - name: Get the Knuth library
+        if: matrix.platform != 'win64'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: knuth-${{ matrix.platform }}
+          path: knuth-library
+
       - name: Build
         env:
           REF_NAME: ${{ github.ref_name }}
+          KNUTH_DIR: ${{ matrix.platform != 'win64' && format('{0}/knuth-library', github.workspace) || '' }}
         run: contrib/github/release-build.sh release "${{ matrix.platform }}" "bchn-dirty-${REF_NAME}"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

@@ -42,7 +42,7 @@
          <item>
           <widget class="QComboBox" name="nodeImplementation">
            <property name="toolTip">
-            <string>The built-in node library %1 runs, chosen before it first started. Knuth (as a library) is coming soon.</string>
+            <string>The node that runs inside %1. A change takes effect after restarting %1. The wallet is the same with every node. Each node keeps its own copy of the chain.</string>
            </property>
           </widget>
          </item>
@@ -60,6 +60,54 @@
           </spacer>
          </item>
         </layout>
+       </item>
+       <item>
+        <widget class="QWidget" name="knuthServices" native="true">
+         <layout class="QVBoxLayout" name="verticalLayout_Main_Knuth">
+          <property name="leftMargin">
+           <number>24</number>
+          </property>
+          <property name="topMargin">
+           <number>0</number>
+          </property>
+          <property name="rightMargin">
+           <number>0</number>
+          </property>
+          <property name="bottomMargin">
+           <number>0</number>
+          </property>
+          <item>
+           <widget class="QCheckBox" name="knuthElectrum">
+            <property name="toolTip">
+             <string>Knuth answers wallets such as Electron Cash from its own chain. Only programs on this computer can connect. Needs all blocks, so not with pruning.</string>
+            </property>
+            <property name="text">
+             <string>Serve &amp;Electrum wallets on this computer (127.0.0.1:50001)</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QCheckBox" name="knuthFilters">
+            <property name="toolTip">
+             <string>Peers can ask Knuth for compact block filters (Neutrino) and for the filters of reusable payment addresses. Needs all blocks, so not with pruning.</string>
+            </property>
+            <property name="text">
+             <string>Serve compact &amp;filters to light wallets</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QCheckBox" name="knuthStratumV2">
+            <property name="toolTip">
+             <string>Knuth sends new block templates to a Stratum V2 pool or job declarator on this computer as soon as they change.</string>
+            </property>
+            <property name="text">
+             <string>Serve Stratum &amp;V2 templates to pools and miners (127.0.0.1:8442)</string>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </widget>
        </item>
        <item>
         <widget class="QCheckBox" name="bitcoinAtStartup">

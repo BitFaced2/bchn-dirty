@@ -34,6 +34,10 @@ BCHN Dirty ${TAG}, built by the Release workflow from ${GITHUB_SHA}.
 - bchn_dirty_linux_x64.tar.gz: Linux x86_64, the same programs
 - bchn_dirty_mac.dmg: macOS 12 or later on Apple Silicon, the wallet. It is not notarized by Apple, so the first start needs Open Anyway in System Settings, Privacy and Security.
 
+There are two nodes to choose from, Bitcoin Cash Node and Knuth, with the same wallet, screens, JSON-RPC server and mining. The program asks before the first start, and Options changes the choice. Options also turns on what Knuth serves to other programs: an Electrum server for wallets on the same computer, compact filters for light wallets and Stratum V2 templates.
+
+Knuth is in the Linux archive and the macOS app. It needs Linux with glibc 2.38 or newer (Ubuntu 24.04, Debian 13) and a processor with AVX2, or macOS 26. Elsewhere, and on Windows, the program runs with BCHN only and says why. It is Knuth 1.11 with changes that are proposed to it and not released yet, some of them not reviewed by the Knuth developers. contrib/knuth/README.md in the source says which. Keep a backup of your wallet.
+
 SHA256SUMS.txt lists every file, and SHA256SUMS.txt.sigstore.json is its keyless Sigstore signature from this workflow. To check a download:
 
     cosign verify-blob SHA256SUMS.txt --bundle SHA256SUMS.txt.sigstore.json --certificate-identity https://github.com/${GH_REPO}/.github/workflows/release.yml@refs/tags/${TAG} --certificate-oidc-issuer https://token.actions.githubusercontent.com

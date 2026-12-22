@@ -21,6 +21,15 @@ class RPCServer;
 /** Interrupt threads */
 void Interrupt();
 void Shutdown(NodeContext &node);
+/**
+ * Parts of AppInitMain() that a node needs which validates by itself. Shutdown() ends what they start.
+ */
+/** Start the thread for background tasks and for the callbacks of the validation interface. */
+CScheduler &StartScheduler();
+/** Start the HTTP server and the RPC server on it, and the REST server when asked for. */
+bool AppInitServers(Config &config, HTTPRPCRequestProcessor &httpRPCRequestProcessor, NodeContext &node, bool rest);
+/** Run the command of -blocknotify, if there is one, for each new block tip. */
+void StartBlockNotify();
 //! Initialize the logging infrastructure
 void InitLogging();
 //! Parameter interaction: change current parameters depending on various rules

@@ -14,6 +14,7 @@
 #include <core_io.h>
 #include <index/txindex.h>
 #include <init.h>
+#include <interfaces/chain.h>
 #include <key_io.h>
 #include <keystore.h>
 #include <merkleblock.h>
@@ -39,6 +40,7 @@
 #include <validationinterface.h>
 
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <unordered_map>
 
@@ -972,6 +974,22 @@ static UniValue::Object TxInErrorToJSON(const CTxIn& txin, std::string&& strMess
     return entry;
 }
 
+/** Load the outputs that these transactions spend into the view, from the chain and the mempool; can fail. */
+static void FetchCoins(interfaces::Chain &chain, const std::vector<CMutableTransaction> &txs, CCoinsViewCache &view) {
+    std::map<COutPoint, Coin> coins;
+    for (const CMutableTransaction &tx : txs) {
+        for (const CTxIn &txin : tx.vin) {
+            coins.try_emplace(txin.prevout);
+        }
+    }
+    chain.source().findCoins(coins);
+    for (auto &[outpoint, coin] : coins) {
+        if (!coin.IsSpent()) {
+            view.AddCoin(outpoint, std::move(coin), true);
+        }
+    }
+}
+
 static UniValue combinerawtransaction(const Config &config,
                                       const JSONRPCRequest &request) {
     if (request.fHelp || request.params.size() != 1) {
@@ -1021,28 +1039,8 @@ static UniValue combinerawtransaction(const Config &config,
     uint32_t scriptFlags = 0;
     {
         LOCK(cs_main);
-        LOCK(g_mempool.cs);
-        CCoinsViewCache &viewChain = *pcoinsTip;
-        CCoinsViewMemPool viewMempool(&viewChain, g_mempool);
-        // temporarily switch cache backend to db+mempool view
-        view.SetBackend(viewMempool);
-
-        for (const CTxIn &txin : mergedTx.vin) {
-            // Load entries from viewChain into view; can fail.
-            view.AccessCoin(txin.prevout);
-        }
-
-        // pre-load all the coins for the other txns too (for context info below)
-        for (size_t i = 1; i < txVariants.size(); ++i) {
-            const auto &txv = txVariants[i];
-            for (const CTxIn &txin : txv.vin) {
-                // Load entries from viewChain into view; can fail.
-                view.AccessCoin(txin.prevout);
-            }
-        }
-
-        // switch back to avoid locking mempool for too long
-        view.SetBackend(viewDummy);
+        // also the coins for the other txns (for context info below)
+        FetchCoins(*g_rpc_node->chain, txVariants, view);
 
         // Grab script flags which we will need for signature verification, etc
         scriptFlags = GetMemPoolScriptFlags(config.GetChainParams().GetConsensus(), ::ChainActive().Tip());
@@ -1083,7 +1081,7 @@ static UniValue combinerawtransaction(const Config &config,
     return EncodeHexTx(CTransaction(mergedTx));
 }
 
-UniValue::Object SignTransaction(interfaces::Chain &, CMutableTransaction &mtx, const UniValue &prevTxsUnival,
+UniValue::Object SignTransaction(interfaces::Chain &chain, CMutableTransaction &mtx, const UniValue &prevTxsUnival,
                                  CBasicKeyStore *keystore, bool is_temp_keystore, const UniValue &hashType) {
     // Fetch previous transactions (inputs):
     CCoinsView viewDummy;
@@ -1093,19 +1091,8 @@ UniValue::Object SignTransaction(interfaces::Chain &, CMutableTransaction &mtx, 
     std::optional<int> upgrade9Height; // the first actual block height for upgrade9 rules, if unset, not activated
     bool targetedVmLimitsEnabled = false;
     {
-        LOCK2(cs_main, g_mempool.cs);
-        CCoinsViewCache &viewChain = *pcoinsTip;
-        CCoinsViewMemPool viewMempool(&viewChain, g_mempool);
-        // Temporarily switch cache backend to db+mempool view.
-        view.SetBackend(viewMempool);
-
-        for (const CTxIn &txin : mtx.vin) {
-            // Load entries from viewChain into view; can fail.
-            view.AccessCoin(txin.prevout);
-        }
-
-        // Switch back to avoid locking mempool for too long.
-        view.SetBackend(viewDummy);
+        LOCK(cs_main);
+        FetchCoins(chain, {mtx}, view);
 
         // Grab script flags which we will need for signature verification, etc
         const auto *tip = ::ChainActive().Tip();

@@ -236,6 +236,7 @@ namespace {
         CFeeRate getDustRelayFee() override { return GetStandardPolicy().dust_relay_fee; }
         StandardPolicy getStandardPolicy() override { return GetStandardPolicy(); }
         void setStandardPolicy(const StandardPolicy &policy) override { SetStandardPolicy(policy); }
+        bool appliesPolicyAtOnce() override { return true; }
         UniValue executeRpc(Config &config, const std::string &command,
                             const UniValue &params,
                             const std::string &uri) override {
@@ -258,6 +259,8 @@ namespace {
             LOCK(::cs_main);
             return ::pcoinsTip->GetCoin(output, coin);
         }
+        std::string getUserAgent() override { return userAgent(GetConfig()); }
+        fs::path getBlocksDir() override { return GetBlocksDir(); }
         std::string getWalletDir() override { return GetWalletDir().string(); }
         std::vector<std::string> listWalletDir() override {
             std::vector<std::string> paths;
@@ -337,12 +340,11 @@ namespace {
     }
 
     // Registered in-process node library backends behind interfaces::Node.
-    // Knuth is registered as a placeholder (create == nullptr) until its
-    // in-process library backend is linked in.
     const NodeLibraryBackend kNodeLibraryBackends[] = {
         {NodeLibrary::BCHN, "bchn", "Bitcoin Cash Node (BCHN)",
-         &MakeBchnNodeLibrary},
-        {NodeLibrary::Knuth, "knuth", "Knuth", nullptr},
+         &MakeBchnNodeLibrary, nullptr},
+        {NodeLibrary::Knuth, "knuth", "Knuth", &MakeKnuthNode,
+         &WhyKnuthIsUnavailable},
     };
 } // namespace
 

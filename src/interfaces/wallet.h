@@ -174,6 +174,9 @@ public:
     virtual bool tryGetTxStatus(const TxId &txid, WalletTxStatus &tx_status,
                                 int &num_blocks, int64_t &block_time) = 0;
 
+    //! Get the transactions that the wallet takes to be in the mempool.
+    virtual std::vector<CTransactionRef> getMempoolTxs() = 0;
+
     //! Get transaction details.
     virtual WalletTx getWalletTxDetails(const TxId &txid,
                                         WalletTxStatus &tx_status,

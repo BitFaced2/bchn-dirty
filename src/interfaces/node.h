@@ -11,6 +11,7 @@
 
 #include <addrdb.h>     // For BanTables
 #include <amount.h>     // For Amount
+#include <fs.h>         // For fs::path
 #include <net.h>        // For CConnman::NumConnections
 #include <netaddress.h> // For Network
 
@@ -190,6 +191,9 @@ public:
     //! the node checks; the mempool is not rechecked.
     virtual void setStandardPolicy(const StandardPolicy &policy) = 0;
 
+    //! Whether setStandardPolicy() works without a restart.
+    virtual bool appliesPolicyAtOnce() = 0;
+
     //! Execute rpc command.
     virtual UniValue executeRpc(Config &config, const std::string &command,
                                 const UniValue &params,
@@ -206,6 +210,12 @@ public:
 
     //! Get unspent outputs associated with a transaction.
     virtual bool getUnspentOutput(const COutPoint &output, Coin &coin) = 0;
+
+    //! Get the name and version the node tells its peers.
+    virtual std::string getUserAgent() = 0;
+
+    //! Get the directory of the block files.
+    virtual fs::path getBlocksDir() = 0;
 
     //! Return default wallet directory.
     virtual std::string getWalletDir() = 0;
@@ -292,34 +302,43 @@ enum class NodeLibrary {
 };
 
 //! Descriptor for a node-as-library backend.
-//! Each backend runs in-process behind interfaces::Node when linked in; a
-//! backend with a null create callback is a placeholder until its library
-//! implementation lands.
+//! Each backend runs in-process behind interfaces::Node. A backend that comes
+//! in a library of its own can run only where that library loads.
 struct NodeLibraryBackend {
     NodeLibrary id;
     const char *key;
     const char *display_name;
     std::unique_ptr<Node> (*create)();
+    //! Why the backend cannot run here, or empty when it can. Null for a
+    //! backend that is part of the program.
+    std::string (*why_unavailable)();
 
-    bool isAvailable() const { return create != nullptr; }
+    std::string whyUnavailable() const { return why_unavailable ? why_unavailable() : std::string(); }
+    bool isAvailable() const { return whyUnavailable().empty(); }
 };
 
-//! Return every registered node-as-library backend (runnable and placeholder).
+//! Return every registered node-as-library backend, whether it can run or not.
 std::vector<NodeLibraryBackend> ListNodeLibraryBackends();
 
 //! Look up a registered node-as-library backend by its persisted key
 //! (for example "bchn" or "knuth"). Returns nullptr when unknown.
 const NodeLibraryBackend *FindNodeLibraryBackend(const std::string &key);
 
-//! Whether a registered node-as-library backend can run in this build.
+//! Whether a registered node-as-library backend can run here.
 bool IsNodeLibraryAvailable(const std::string &key);
 
 //! Instantiate the named in-process node library behind interfaces::Node.
-//! Returns nullptr when the key is unknown or its library backend is a
-//! placeholder that is not linked in this build.
+//! Returns nullptr when the key is unknown or the backend cannot run here.
 std::unique_ptr<Node> MakeNodeLibrary(const std::string &key);
 
 //! Return implementation of Node interface.
 std::unique_ptr<Node> MakeNode();
+
+//! Return Knuth behind the Node interface, or nullptr when its library does
+//! not load here (interfaces/knuth.cpp).
+std::unique_ptr<Node> MakeKnuthNode();
+
+//! Why MakeKnuthNode() returns nullptr, or empty when it does not.
+std::string WhyKnuthIsUnavailable();
 
 } // namespace interfaces

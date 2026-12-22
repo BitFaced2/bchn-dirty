@@ -60,8 +60,9 @@ OptionsDialog::OptionsDialog(QWidget *parent, bool enableWallet)
     connect(ui->prune, &QPushButton::toggled, ui->pruneSize,
             &QWidget::setEnabled);
 
-    /* The node, chosen before it starts (qt/nodechooser.h). Shown here, and
-     * read only while one node alone can run. */
+    /* The node, chosen before it starts (qt/nodechooser.h). A change is kept
+     * on OK and applies after a restart; read only while one node alone can
+     * run. */
     ui->nodeImplementation->setToolTip(
         ui->nodeImplementation->toolTip().arg(PACKAGE_NAME));
     int runnable = 0;
@@ -70,8 +71,11 @@ OptionsDialog::OptionsDialog(QWidget *parent, bool enableWallet)
         const QString key = QString::fromLatin1(backend.key);
         const QString name = QString::fromUtf8(backend.display_name);
         const QString label =
-            backend.isAvailable() ? name : tr("%1 (Coming soon)").arg(name);
+            backend.isAvailable() ? name : tr("%1 (cannot run here)").arg(name);
         ui->nodeImplementation->addItem(label, key);
+        ui->nodeImplementation->setItemData(
+            ui->nodeImplementation->count() - 1, NodeChoice::Note(key),
+            Qt::ToolTipRole);
         if (backend.isAvailable()) {
             ++runnable;
         }
@@ -87,6 +91,21 @@ OptionsDialog::OptionsDialog(QWidget *parent, bool enableWallet)
     ui->nodeImplementation->setCurrentIndex(
         ui->nodeImplementation->findData(NodeChoice::Current()));
     ui->nodeImplementation->setEnabled(runnable > 1);
+    const QString knuth = QString::fromLatin1(NodeChoice::KNUTH);
+    ui->knuthServices->setVisible(NodeChoice::IsAvailable(knuth));
+    for (const NodeChoice::KnuthService &service : NodeChoice::KNUTH_SERVICES) {
+        findChild<QCheckBox *>(service.key)
+            ->setChecked(QSettings().value(service.key, false).toBool());
+    }
+    const auto update_services = [this, knuth] {
+        ui->knuthServices->setEnabled(
+            ui->nodeImplementation->currentData().toString() == knuth);
+    };
+    connect(ui->nodeImplementation,
+            static_cast<void (QComboBox::*)(int)>(
+                &QComboBox::currentIndexChanged),
+            this, update_services);
+    update_services();
 
 /* Network elements init */
 #ifndef USE_UPNP
@@ -328,6 +347,29 @@ void OptionsDialog::setModel(OptionsModel *_model) {
         [this] { showRestartWarning(); });
     connect(ui->thirdPartyTxUrls, &QLineEdit::textChanged,
             [this] { thirdPartyTxWarning(); });
+    /* Node */
+    connect(ui->nodeImplementation,
+            static_cast<void (QComboBox::*)(int)>(&QComboBox::activated), this,
+            [this] { showRestartWarning(); });
+    for (const NodeChoice::KnuthService &service : NodeChoice::KNUTH_SERVICES) {
+        connect(findChild<QCheckBox *>(service.key), &QCheckBox::clicked, this,
+                [this] { showRestartWarning(); });
+    }
+    /* Transaction policy, when the node reads it only as it starts */
+    if (_model && !_model->node().appliesPolicyAtOnce()) {
+        for (QSpinBox *box : {ui->maxStandardTxSize, ui->dataCarrierSize}) {
+            connect(box,
+                    static_cast<void (QSpinBox::*)(int)>(
+                        &QSpinBox::valueChanged),
+                    this, [this] { showRestartWarning(); });
+        }
+        for (QWidget *widget : std::initializer_list<QWidget *>{
+                 ui->permitNonStdScripts, ui->permitBareMultisig,
+                 ui->dustRelayFee}) {
+            widget->setEnabled(false);
+            widget->setToolTip(tr("Knuth has no such setting."));
+        }
+    }
 }
 
 void OptionsDialog::setCurrentTab(OptionsDialog::Tab tab) {
@@ -438,6 +480,20 @@ void OptionsDialog::on_openBitcoinConfButton_clicked() {
 
 void OptionsDialog::on_okButton_clicked() {
     mapper->submit();
+    const QString node = ui->nodeImplementation->currentData().toString();
+    if (node != NodeChoice::Current() && NodeChoice::Save(node) && model) {
+        model->setRestartRequired(true);
+    }
+    for (const NodeChoice::KnuthService &service : NodeChoice::KNUTH_SERVICES) {
+        QSettings settings;
+        const bool on = findChild<QCheckBox *>(service.key)->isChecked();
+        if (settings.value(service.key, false).toBool() != on) {
+            settings.setValue(service.key, on);
+            if (model) {
+                model->setRestartRequired(true);
+            }
+        }
+    }
     accept();
     updateDefaultProxyNets();
 }

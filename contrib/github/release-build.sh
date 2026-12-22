@@ -17,6 +17,9 @@
 # dependencies; release builds them if needed and then the release. NAME
 # names the folder inside the archives, for example
 # bchn-dirty-v29.0.0-dirty-5.
+#
+# KNUTH_DIR, when set, is the output folder of contrib/knuth/build.sh for the
+# same platform: its library goes into the Linux archive and the macOS app.
 
 set -euo pipefail
 
@@ -111,6 +114,11 @@ if [ "${PLATFORM}" = macos-arm64 ]; then
 		echo "osx-deploydir made no app bundle" >&2
 		exit 1
 	fi
+	if [ -n "${KNUTH_DIR:-}" ]; then
+		mkdir -p "${APP}/Contents/Frameworks" "${APP}/Contents/Resources"
+		install -m 755 "${KNUTH_DIR}/libbchn-knuth.dylib" "${APP}/Contents/Frameworks/"
+		install -m 644 "${KNUTH_DIR}/knuth-license.txt" "${APP}/Contents/Resources/"
+	fi
 	# The bundle is not signed by a developer. An ad hoc signature over the
 	# whole bundle keeps it valid after macdeployqtplus changed the
 	# libraries, which Apple Silicon needs to run it at all.
@@ -131,6 +139,12 @@ done
 
 # Release binaries carry no debug symbols.
 find "${INSTALL}/bin" -type f -exec "${STRIP}" -s {} \;
+
+if [ "${PLATFORM}" = linux ] && [ -n "${KNUTH_DIR:-}" ]; then
+	mkdir -p "${INSTALL}/lib"
+	install -m 755 "${KNUTH_DIR}/libbchn-knuth.so" "${INSTALL}/lib/"
+	install -m 644 "${KNUTH_DIR}/knuth-license.txt" "${INSTALL}/lib/"
+fi
 
 cd "${BUILD}/installed"
 case "${PLATFORM}" in
