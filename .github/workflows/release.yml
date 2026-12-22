@@ -33,9 +33,8 @@ jobs:
           - platform: linux
             runner: ubuntu-24.04
             container: kthnode/gcc16-ubuntu24.04@sha256:cde0d8a8b911ba290e4019fa4fac81723c7cae93cd864e509fd93a7c05d25dfe
-          - platform: macos-arm64
-            runner: macos-26
-            container: ''
+          # macOS is left out until Knuth compiles with the Apple Clang 21
+          # on macos-26 (reference to 'network' is ambiguous).
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -78,8 +77,6 @@ jobs:
             runner: ubuntu-22.04
           - platform: win64
             runner: ubuntu-24.04
-          - platform: macos-arm64
-            runner: macos-15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
