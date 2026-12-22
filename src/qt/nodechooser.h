@@ -15,8 +15,9 @@ class Node;
 } // namespace interfaces
 
 /**
- * Which node BCHN Dirty runs, chosen before any node starts. Only Bitcoin
- * Cash Node runs in this build; Knuth is shown and cannot be chosen yet.
+ * Which node BCHN Dirty runs, chosen before any node starts. Knuth comes in a
+ * library of its own: where that does not load, it is shown with the reason
+ * and cannot be chosen.
  */
 namespace NodeChoice {
 /** Where the choice is kept (QSettings, the same for every network). */
@@ -24,8 +25,13 @@ static constexpr const char *SETTINGS_KEY = "node/implementation";
 static constexpr const char *BCHN = "bchn";
 static constexpr const char *KNUTH = "knuth";
 
-/** Whether this build can run the implementation. */
+/** Whether the implementation can run here. */
 bool IsAvailable(const QString &implementation);
+/**
+ * What the user should know before choosing the implementation: how it differs
+ * from BCHN, or why it cannot run here. Empty for BCHN.
+ */
+QString Note(const QString &implementation);
 /** The kept choice, or empty when none is kept or it cannot run here. */
 QString Saved();
 /** The kept choice, or BCHN when none is kept. */

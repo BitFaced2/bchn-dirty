@@ -503,6 +503,11 @@ static void SetupUIArgs() {
     gArgs.AddArg("-lang=<lang>",
                  "Set language, for example \"de_DE\" (default: system locale)",
                  ArgsManager::ALLOW_ANY, OptionsCategory::GUI);
+    gArgs.AddArg("-knuthlibrary=<file>",
+                 "Load the Knuth node library from this file (default: the "
+                 "one that comes with this program)",
+                 ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY,
+                 OptionsCategory::GUI);
     gArgs.AddArg("-min", strprintf("Start minimized (default: %d)", DEFAULT_START_MINIMIZED), ArgsManager::ALLOW_ANY, OptionsCategory::GUI);
     gArgs.AddArg("-splash",
                  strprintf("Show splash screen on startup (default: %d)",
@@ -651,7 +656,7 @@ int GuiMain(int argc, char *argv[]) {
     }
 
     /// 5b. BCHN Dirty: ask once which node library to run. No node starts
-    /// before the user chooses; only Bitcoin Cash Node is linked for now.
+    /// before the user chooses.
     if (!NodeChooserDialog::pick()) {
         return EXIT_SUCCESS;
     }
@@ -663,8 +668,7 @@ int GuiMain(int argc, char *argv[]) {
     if (!node) {
         QMessageBox::critical(
             nullptr, PACKAGE_NAME,
-            QObject::tr("The selected node library \"%1\" is not available in "
-                        "this build.")
+            QObject::tr("The selected node library \"%1\" cannot run here.")
                 .arg(NodeChoice::Current()));
         return EXIT_FAILURE;
     }

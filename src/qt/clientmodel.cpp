@@ -10,7 +10,6 @@
 #include <chainparams.h>
 #include <checkpoints.h>
 #include <clientversion.h>
-#include <config.h>
 #include <interfaces/handler.h>
 #include <interfaces/node.h>
 #include <net.h>
@@ -144,7 +143,7 @@ QString ClientModel::formatFullVersion() const {
 }
 
 QString ClientModel::formatSubVersion() const {
-    return QString::fromStdString(userAgent(GetConfig()));
+    return QString::fromStdString(m_node.getUserAgent());
 }
 
 bool ClientModel::isReleaseVersion() const {
@@ -160,7 +159,7 @@ QString ClientModel::dataDir() const {
 }
 
 QString ClientModel::blocksDir() const {
-    return GUIUtil::boostPathToQString(GetBlocksDir());
+    return GUIUtil::boostPathToQString(m_node.getBlocksDir());
 }
 
 void ClientModel::updateBanlist() {

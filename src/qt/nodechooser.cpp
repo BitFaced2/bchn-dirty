@@ -20,6 +20,23 @@ bool NodeChoice::IsAvailable(const QString &implementation) {
     return interfaces::IsNodeLibraryAvailable(implementation.toStdString());
 }
 
+QString NodeChoice::Note(const QString &implementation) {
+    const interfaces::NodeLibraryBackend *backend =
+        interfaces::FindNodeLibraryBackend(implementation.toStdString());
+    if (!backend || backend->id != interfaces::NodeLibrary::Knuth) {
+        return QString();
+    }
+    const std::string reason = backend->whyUnavailable();
+    if (!reason.empty()) {
+        return QObject::tr("Knuth cannot run here: %1.")
+            .arg(QString::fromStdString(reason));
+    }
+    return QObject::tr(
+        "Knuth has no wallet here yet: your wallet stays as it is and opens "
+        "again with Bitcoin Cash Node. Knuth downloads and keeps its own copy "
+        "of the chain.");
+}
+
 QString NodeChoice::Saved() {
     const QString saved =
         QSettings().value(QString::fromLatin1(SETTINGS_KEY)).toString();
@@ -50,10 +67,9 @@ NodeChooserDialog::NodeChooserDialog(QWidget *parent)
     setWindowTitle(tr("Choose a node"));
     auto *layout = new QVBoxLayout(this);
     auto *text = new QLabel(
-        tr("Which node library should %1 run? The chosen node runs in-process "
-           "as the built-in node library, and no node starts before you "
-           "choose. You can see the choice later in Settings, Options, and "
-           "change it there once another node library can run.")
+        tr("Which node should %1 run? It runs inside this program, and no "
+           "node starts before you choose. You can change the choice later in "
+           "Settings, Options.")
             .arg(PACKAGE_NAME),
         this);
     text->setWordWrap(true);
@@ -64,15 +80,18 @@ NodeChooserDialog::NodeChooserDialog(QWidget *parent)
     m_bchn->setChecked(true);
     layout->addWidget(m_bchn);
 
-    // Shown so that it can be found; it cannot be chosen until it runs here.
+    // Shown where it cannot run as well, with the reason.
+    const QString knuth = QString::fromLatin1(NodeChoice::KNUTH);
     m_knuth->setObjectName(QStringLiteral("nodeKnuth"));
-    m_knuth->setText(tr("Knuth (Coming soon)"));
-    m_knuth->setToolTip(
-        tr("Coming soon — Knuth will run in-process as a node library once "
-           "available."));
-    m_knuth->setEnabled(
-        NodeChoice::IsAvailable(QString::fromLatin1(NodeChoice::KNUTH)));
+    m_knuth->setText(tr("Knuth"));
+    m_knuth->setEnabled(NodeChoice::IsAvailable(knuth));
     layout->addWidget(m_knuth);
+    auto *note = new QLabel(NodeChoice::Note(knuth), this);
+    note->setObjectName(QStringLiteral("nodeKnuthNote"));
+    note->setWordWrap(true);
+    note->setTextFormat(Qt::PlainText);
+    note->setIndent(24);
+    layout->addWidget(note);
 
     auto *buttons = new QDialogButtonBox(
         QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);

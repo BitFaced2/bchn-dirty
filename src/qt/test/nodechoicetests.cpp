@@ -9,6 +9,7 @@
 #include <interfaces/node.h>
 
 #include <QComboBox>
+#include <QLabel>
 #include <QRadioButton>
 #include <QSettings>
 #include <QStandardItemModel>
@@ -34,18 +35,23 @@ void NodeChoiceTests::defaultIsBchn() {
     QCOMPARE(dialog.selected(), QString("bchn"));
 }
 
+// The test program comes without the Knuth library.
 void NodeChoiceTests::knuthCannotBeSelected() {
     NodeChooserDialog dialog(nullptr);
     QRadioButton *knuth = dialog.findChild<QRadioButton *>("nodeKnuth");
     QVERIFY(knuth);
     QVERIFY(knuth->isVisibleTo(&dialog));
     QVERIFY(!knuth->isEnabled());
-    QVERIFY(knuth->text().contains("Coming soon"));
+    QLabel *note = dialog.findChild<QLabel *>("nodeKnuthNote");
+    QVERIFY(note);
+    QVERIFY(note->text().contains("cannot run here"));
+    QCOMPARE(note->text(), NodeChoice::Note("knuth"));
+    QCOMPARE(NodeChoice::Note("bchn"), QString());
     QTest::mouseClick(knuth, Qt::LeftButton);
     QVERIFY(!knuth->isChecked());
     QCOMPARE(dialog.selected(), QString("bchn"));
-    // Knuth is not kept, and a Knuth choice kept by a later build is asked
-    // again here rather than run.
+    // Knuth is not kept, and a Knuth choice kept while its library was there
+    // is asked again here rather than run.
     QVERIFY(!NodeChoice::IsAvailable("knuth"));
     QVERIFY(!NodeChoice::Save("knuth"));
     QVERIFY(!QSettings().contains(NodeChoice::SETTINGS_KEY));
@@ -53,7 +59,8 @@ void NodeChoiceTests::knuthCannotBeSelected() {
     QCOMPARE(NodeChoice::Saved(), QString());
     QCOMPARE(NodeChoice::Current(), QString("bchn"));
     QVERIFY(!NodeChoice::Save("anything"));
-    // The Options selector shows Knuth, disabled, and is read only.
+    // The Options selector shows Knuth, disabled with the reason, and is read
+    // only.
     OptionsDialog options(nullptr, /* enableWallet */ false);
     QComboBox *combo = options.findChild<QComboBox *>("nodeImplementation");
     QVERIFY(combo);
@@ -63,6 +70,9 @@ void NodeChoiceTests::knuthCannotBeSelected() {
     auto *items = qobject_cast<QStandardItemModel *>(combo->model());
     QVERIFY(items);
     QVERIFY(!items->item(knuth_row)->isEnabled());
+    QCOMPARE(combo->itemText(knuth_row), QString("Knuth (cannot run here)"));
+    QCOMPARE(combo->itemData(knuth_row, Qt::ToolTipRole).toString(),
+             NodeChoice::Note("knuth"));
     QCOMPARE(combo->currentData().toString(), QString("bchn"));
 }
 
@@ -88,12 +98,6 @@ void NodeChoiceTests::nodeLibraryFactoryMatchesChoice() {
     QVERIFY(NodeChoice::MakeSelectedNode(QString()) == nullptr);
     // Default resolves to BCHN when nothing is saved.
     QVERIFY(NodeChoice::MakeSelectedNode() != nullptr);
-
-    NodeChooserDialog dialog(nullptr);
-    QRadioButton *knuth = dialog.findChild<QRadioButton *>("nodeKnuth");
-    QVERIFY(knuth);
-    QVERIFY(knuth->toolTip().contains(QString("Coming soon")));
-    QVERIFY(knuth->toolTip().contains(QString("library")));
 
     OptionsDialog options(nullptr, /* enableWallet */ false);
     QComboBox *combo = options.findChild<QComboBox *>("nodeImplementation");
