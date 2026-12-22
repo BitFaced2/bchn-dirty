@@ -78,6 +78,12 @@ The program looks for the library in this order:
 2. the folder of the program
 3. `lib` beside the folder of the program on Linux, `Contents/Frameworks` of the app on macOS
 
+## License
+
+Knuth is released under the MIT license by the Knuth developers, <https://github.com/k-nuth/kth>. The Linux archive
+ships Knuth's license beside the library as `lib/knuth-license.txt`, and the macOS app in `Contents/Resources`. Many
+thanks to the Knuth developers for Knuth, its wallet and the services it gives BCHN Dirty.
+
 ## Build
 
     python3 -m venv venv

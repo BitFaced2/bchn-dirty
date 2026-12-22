@@ -39,6 +39,8 @@ There are two nodes to choose from, Bitcoin Cash Node and Knuth, with the same w
 
 Knuth is in the Linux archive. It needs Linux with glibc 2.38 or newer (Ubuntu 24.04, Debian 13) and a processor with AVX2. On Windows, and where Knuth is not included, the program runs with BCHN only and says why. It is Knuth 1.11 with changes that are proposed to it and not released yet, some of them not reviewed by the Knuth developers. contrib/knuth/README.md in the source says which. Keep a backup of your wallet.
 
+Credits and licenses: Knuth is by the Knuth developers (https://github.com/k-nuth/kth), MIT License; its license ships beside the library as lib/knuth-license.txt. Pickaxe Miner by CyberAshven (https://github.com/CyberAshven/pickaxe-miner) is a separate program installed on request by MINE and the P2Pool service, licensed under AGPL-3.0-only with additional terms in its NOTICE; its license and notice are in contrib/pickaxe-miner in the source.
+
 SHA256SUMS.txt lists every file, and SHA256SUMS.txt.sigstore.json is its keyless Sigstore signature from this workflow. To check a download:
 
     cosign verify-blob SHA256SUMS.txt --bundle SHA256SUMS.txt.sigstore.json --certificate-identity https://github.com/${GH_REPO}/.github/workflows/release.yml@refs/tags/${TAG} --certificate-oidc-issuer https://token.actions.githubusercontent.com

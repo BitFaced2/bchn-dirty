@@ -1326,6 +1326,15 @@ std::string LicenseInfo() {
            strprintf(_("This product includes software developed by the OpenSSL Project for use in the OpenSSL Toolkit %s and "
                        "cryptographic software written by Eric Young and UPnP software written by Thomas Bernard."),
                      "<https://www.openssl.org>") +
+           "\n\n" +
+           strprintf(_("This product includes Knuth by the Knuth developers %s, distributed under the MIT software license; "
+                       "its license ships as knuth-license.txt."),
+                     "<https://github.com/k-nuth/kth>") +
+           "\n\n" +
+           strprintf(_("MINE and the P2Pool service can install Pickaxe Miner by CyberAshven %s, a separate program licensed "
+                       "under the GNU Affero General Public License, version 3 only (AGPL-3.0-only), with additional terms in "
+                       "its NOTICE."),
+                     "<https://github.com/CyberAshven/pickaxe-miner>") +
 #ifdef ENABLE_WALLET
            // Mention Berkeley DB version if built with wallet support.
            "\n\n" +

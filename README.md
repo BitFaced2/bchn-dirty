@@ -64,9 +64,17 @@ Or use the pre-generated patch attached to each GitHub release (`bchn-dirty.patc
 
 The binary is not code-signed. On first launch Windows will show *'Windows protected your PC'* — click **More info → Run anyway**.
 
+## Credits and third-party licenses
+
+BCHN Dirty builds on the work of others, with thanks:
+
+- **Bitcoin Cash Node** (and Bitcoin Core and Bitcoin ABC before it): MIT. BCHN Dirty is an unofficial UI mod of BCHN v29.0.0.
+- **Knuth** by the Knuth developers, <https://github.com/k-nuth/kth>: MIT License. Knuth runs as the second node inside the program (`libbchn-knuth.so` in the Linux archive), with its wallet and services. Its license text ships beside the library as `lib/knuth-license.txt` in the Linux archive. See [contrib/knuth](contrib/knuth/README.md) for the pinned version and the proposed changes included.
+- **Pickaxe Miner** by CyberAshven, <https://github.com/CyberAshven/pickaxe-miner>: GNU Affero General Public License, version 3 only (`AGPL-3.0-only`), with additional terms in its NOTICE. Pickaxe is a separate program, not bundled with BCHN Dirty: MINE and the P2Pool service in Options ask before installing it from its official GitHub release. Its license and notice are included in [contrib/pickaxe-miner](contrib/pickaxe-miner).
+
 ## License
 
-MIT, matching upstream BCHN. All original copyright notices preserved.
+BCHN Dirty is MIT, matching upstream BCHN. All original copyright notices preserved. Third-party components keep their own licenses listed above.
 
 ---
 

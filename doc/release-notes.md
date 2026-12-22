@@ -106,6 +106,16 @@ mainnet.
     developers. [contrib/knuth](/contrib/knuth/README.md) says which, and how the library is built.
 - MINE no longer ends the program when the node answers an RPC call with an error.
 
+## BCHN Dirty: credits and third-party licenses
+
+- Knuth is the work of the Knuth developers (<https://github.com/k-nuth/kth>) and is included under the MIT license.
+  The Linux archive ships its license beside the library as `lib/knuth-license.txt`. Many thanks to the Knuth developers
+  for Knuth, its wallet and its services.
+- Pickaxe Miner by CyberAshven (<https://github.com/CyberAshven/pickaxe-miner>) is a separate program, not bundled with
+  BCHN Dirty: MINE and the P2Pool service ask before installing it from its official GitHub release. Pickaxe is
+  licensed under the GNU Affero General Public License, version 3 only (AGPL-3.0-only), with additional terms in its
+  NOTICE; the license and notice are in `contrib/pickaxe-miner` in the source.
+
 ## Network changes
 
 - It's now possible to limit total bandwidth usage of the peer-to-peer network, on a per-peer basis. The CLI & conf
