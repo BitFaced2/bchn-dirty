@@ -8,6 +8,12 @@ An unofficial UI mod of [Bitcoin Cash Node](https://bitcoincashnode.org/) v29.0.
 
 With Bitcoin Cash Node, the consensus and networking code is that of mainline BCHN. With Knuth, that code is Knuth's own: [contrib/knuth](contrib/knuth/README.md) says which version, what it can serve to other programs, and where it runs (Linux x64 and macOS 26, not Windows yet).
 
+## What is Knuth?
+
+[Knuth](https://github.com/k-nuth/kth) ([kth.cash](https://kth.cash)) is a high-performance Bitcoin Cash full node and development platform written in C++23 by the Knuth developers, released under the MIT license. Alongside its full node it includes a wallet library, an Electrum server, compact block filters and Stratum V2 templates.
+
+BCHN Dirty links Knuth 1.11 as a shared library inside the same program. Choosing Knuth runs Knuth's consensus, networking and services, while keeping BCHN Dirty's wallet, screens, console, JSON-RPC server, MINE and P2Pool. The included version is Knuth 1.11 with proposed changes merged in; see [contrib/knuth](contrib/knuth/README.md) for what those are and how to build it.
+
 ## Download
 
 From the [Releases page](https://github.com/BitFaced2/bchn-dirty/releases):
