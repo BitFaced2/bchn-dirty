@@ -12,7 +12,7 @@
 # 16.2 on Linux, Apple Clang 21 on macOS. The Python tools must be installed
 # from the pinned list first:
 #
-#   pip install --require-hashes -r contrib/knuth/requirements.txt
+#   pip install --no-deps --require-hashes -r contrib/knuth/requirements.txt
 #
 # Environment:
 #   KNUTH_SRC   an unpacked tree of the pinned commit, used instead of a fetch

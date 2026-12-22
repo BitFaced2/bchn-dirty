@@ -32,6 +32,8 @@
 #include <kth/node/parser.hpp>
 #include <kth/node/rpc/dispatch.hpp>
 
+#include <spdlog/spdlog.h>
+
 namespace {
 
 using namespace std::chrono_literals;
@@ -192,7 +194,13 @@ knuth_bridge *knuth_bridge_create(int argc, const char *const argv[], knuth_brid
             Tell(on_error, context, error.str());
             return nullptr;
         }
-        return new knuth_bridge(parser.configured);
+        auto bridge = std::make_unique<knuth_bridge>(parser.configured);
+        if (!parser.configured.network.verbose) {
+            // Knuth writes its debug lines to the file as well, gigabytes of
+            // them during the first download.
+            spdlog::set_level(spdlog::level::info);
+        }
+        return bridge.release();
     } catch (std::exception const &e) {
         Tell(on_error, context, e.what());
     } catch (...) {

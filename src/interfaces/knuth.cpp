@@ -145,7 +145,7 @@ namespace {
             std::string error;
             if (!m_library.start(node.get(), &AppendText, &error)) {
                 return InitError(strprintf(_("Knuth did not start: %s. See %s."), Trim(error),
-                                           (Folder() / "error.log").string()));
+                                           (Folder() / "debug.log").string()));
             }
             {
                 LOCK(m_mutex);
@@ -486,7 +486,7 @@ namespace {
                         LogPrintf("Knuth ended by itself\n");
                         uiInterface.ThreadSafeMessageBox(
                             strprintf(_("Knuth stopped because of an error. See %s."),
-                                      (Folder() / "error.log").string()),
+                                      (Folder() / "debug.log").string()),
                             "", CClientUIInterface::MSG_ERROR);
                         StartShutdown();
                     }

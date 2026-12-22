@@ -17,5 +17,5 @@ SRC="$(cd "$(dirname "$0")/../.." && pwd)"
 TOOLS="$(mktemp -d)"
 
 python3 -m venv "${TOOLS}"
-"${TOOLS}/bin/pip" install --require-hashes -r "${SRC}/contrib/knuth/requirements.txt"
+"${TOOLS}/bin/pip" install --no-deps --require-hashes -r "${SRC}/contrib/knuth/requirements.txt"
 PATH="${TOOLS}/bin:${PATH}" "${SRC}/contrib/knuth/build.sh" "${OUT}"

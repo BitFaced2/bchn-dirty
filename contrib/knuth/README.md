@@ -12,7 +12,7 @@ has. Knuth is C++23 and wants GCC 16 or Apple Clang 21.
 ## Build
 
     python3 -m venv venv
-    venv/bin/pip install --require-hashes -r contrib/knuth/requirements.txt
+    venv/bin/pip install --no-deps --require-hashes -r contrib/knuth/requirements.txt
     PATH="$PWD/venv/bin:$PATH" contrib/knuth/build.sh knuth-library
 
 The script fetches the pinned Knuth commit, builds it with Conan, links the library, and runs `bridge-check`, which
