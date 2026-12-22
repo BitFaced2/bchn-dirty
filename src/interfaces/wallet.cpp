@@ -333,6 +333,16 @@ namespace {
             tx_status = MakeWalletTxStatus(*locked_chain, mi->second);
             return true;
         }
+        std::vector<CTransactionRef> getMempoolTxs() override {
+            LOCK(m_wallet.cs_wallet);
+            std::vector<CTransactionRef> result;
+            for (const auto &[_, wtx] : m_wallet.mapWallet) {
+                if (wtx.InMempool()) {
+                    result.push_back(wtx.tx);
+                }
+            }
+            return result;
+        }
         WalletTx getWalletTxDetails(const TxId &txid, WalletTxStatus &tx_status,
                                     WalletOrderForm &order_form,
                                     bool &in_mempool,

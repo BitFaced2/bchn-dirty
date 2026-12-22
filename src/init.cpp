@@ -1349,6 +1349,12 @@ static void BlockNotifyCallback(bool initialSync,
     }
 }
 
+void StartBlockNotify() {
+    if (gArgs.IsArgSet("-blocknotify")) {
+        uiInterface.NotifyBlockTip_connect(BlockNotifyCallback);
+    }
+}
+
 static bool fHaveGenesis = false;
 static Mutex g_genesis_wait_mutex;
 static std::condition_variable g_genesis_wait_cv;
@@ -1386,19 +1392,21 @@ static bool InitSanityCheck() {
     return true;
 }
 
-static bool AppInitServers(Config &config,
-                           HTTPRPCRequestProcessor &httpRPCRequestProcessor,
-                           NodeContext& node) {
+CScheduler &StartScheduler() {
+    schedulerThread = std::thread(util::TraceThread, "scheduler", []{ scheduler.serviceQueue(); });
+
+    GetMainSignals().RegisterBackgroundSignalScheduler(scheduler);
+    GetMainSignals().RegisterWithMempoolSignals(g_mempool);
+    return scheduler;
+}
+
+bool AppInitServers(Config &config,
+                    HTTPRPCRequestProcessor &httpRPCRequestProcessor,
+                    NodeContext& node, bool rest) {
     RPCServerSignals::OnStarted(&OnRPCStarted);
     RPCServerSignals::OnStopped(&OnRPCStopped);
     if (!InitHTTPServer(config)) {
         return false;
-    }
-
-    try {
-        gbtl::Initialize(scheduler);
-    } catch (const std::exception &e) {
-        return InitError(strprintf("Unable to initialize GBTLight subsystem: %s. Aborting.", e.what()));
     }
 
     StartRPC();
@@ -1407,7 +1415,7 @@ static bool AppInitServers(Config &config,
     if (!StartHTTPRPC(httpRPCRequestProcessor, &node)) {
         return false;
     }
-    if (gArgs.GetBoolArg("-rest", DEFAULT_REST_ENABLE)) {
+    if (rest) {
         StartREST(&node);
     }
 
@@ -2212,10 +2220,7 @@ bool AppInitMain(Config &config, RPCServer &rpcServer,
     }
 
     // Start the lightweight task scheduler thread
-    schedulerThread = std::thread(util::TraceThread, "scheduler", []{ scheduler.serviceQueue(); });
-
-    GetMainSignals().RegisterBackgroundSignalScheduler(scheduler);
-    GetMainSignals().RegisterWithMempoolSignals(g_mempool);
+    StartScheduler();
 
     // Create client interfaces for wallets that are supposed to be loaded
     // according to -wallet and -disablewallet options. This only constructs
@@ -2271,7 +2276,12 @@ bool AppInitMain(Config &config, RPCServer &rpcServer,
      */
     if (gArgs.GetBoolArg("-server", false)) {
         uiInterface.InitMessage_connect(SetRPCWarmupStatus);
-        if (!AppInitServers(config, httpRPCRequestProcessor, node)) {
+        try {
+            gbtl::Initialize(scheduler);
+        } catch (const std::exception &e) {
+            return InitError(strprintf("Unable to initialize GBTLight subsystem: %s. Aborting.", e.what()));
+        }
+        if (!AppInitServers(config, httpRPCRequestProcessor, node, gArgs.GetBoolArg("-rest", DEFAULT_REST_ENABLE))) {
             return InitError(
                 _("Unable to start HTTP server. See debug log for details."));
         }
@@ -2828,9 +2838,7 @@ bool AppInitMain(Config &config, RPCServer &rpcServer,
         fHaveGenesis = true;
     }
 
-    if (gArgs.IsArgSet("-blocknotify")) {
-        uiInterface.NotifyBlockTip_connect(BlockNotifyCallback);
-    }
+    StartBlockNotify();
 
     std::vector<fs::path> vImportFiles;
     for (const std::string &strFile : gArgs.GetArgs("-loadblock")) {

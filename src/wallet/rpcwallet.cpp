@@ -350,7 +350,7 @@ static CTransactionRef SendMoney(interfaces::Chain::Lock &locked_chain,
                                  bool fSubtractFeeFromAmount,
                                  const CCoinControl &coinControl,
                                  mapValue_t mapValue, CoinSelectionHint coinsel) {
-    if (pwallet->GetBroadcastTransactions() && !g_connman) {
+    if (pwallet->GetBroadcastTransactions() && !pwallet->chain().source().p2pEnabled()) {
         throw JSONRPCError(
             RPC_CLIENT_P2P_DISABLED,
             "Error: Peer-to-peer functionality missing or disabled");
@@ -1017,7 +1017,7 @@ static UniValue sendmany(const Config &config, const JSONRPCRequest &request) {
     auto locked_chain = pwallet->chain().lock();
     LOCK(pwallet->cs_wallet);
 
-    if (pwallet->GetBroadcastTransactions() && !g_connman) {
+    if (pwallet->GetBroadcastTransactions() && !pwallet->chain().source().p2pEnabled()) {
         throw JSONRPCError(
             RPC_CLIENT_P2P_DISABLED,
             "Error: Peer-to-peer functionality missing or disabled");
@@ -3129,7 +3129,7 @@ static UniValue resendwallettransactions(const Config &config,
             "Returns array of transaction ids that were re-broadcast.\n");
     }
 
-    if (!g_connman) {
+    if (!pwallet->chain().source().p2pEnabled()) {
         throw JSONRPCError(
             RPC_CLIENT_P2P_DISABLED,
             "Error: Peer-to-peer functionality missing or disabled");

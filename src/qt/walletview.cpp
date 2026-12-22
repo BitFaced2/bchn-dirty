@@ -4,8 +4,6 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
-#include <txmempool.h>
-
 #include <qt/walletview.h>
 
 #include <interfaces/node.h>
@@ -33,8 +31,6 @@
 #include <QPushButton>
 #include <QVBoxLayout>
 #include <QDebug>
-
-extern CTxMemPool g_mempool;
 
 WalletView::WalletView(const PlatformStyle *_platformStyle,
                        WalletModel *_walletModel, QWidget *parent)
@@ -144,18 +140,11 @@ void WalletView::setClientModel(ClientModel *_clientModel) {
     sendCoinsPage->setClientModel(_clientModel);
 }
 
-void WalletView::transactionDoubleSpent(const TxId txId, const DspId dspId) {
-    const CTransactionRef &tx = walletModel->wallet().getTx(txId);
-    if (!tx) {
+void WalletView::transactionDoubleSpent(const TxId txId, const DspId) {
+    const DoubleSpendProof dsProof = walletModel->wallet().getWalletTx(txId).dsProof;
+    if (dsProof.isEmpty()) {
         return;
     }
-
-    const auto &optDspPair = g_mempool.getDoubleSpendProof(dspId, nullptr);
-    if (!optDspPair.has_value()) {
-        return;
-    }
-
-    const DoubleSpendProof &dsProof = (*optDspPair).first;
     QString msg = tr("Outpoint %1:%2 was attempted to be double spent").arg(
         QString::fromStdString(dsProof.prevTxId().ToString().substr(0, 10)),
         QString::number(dsProof.prevOutIndex())

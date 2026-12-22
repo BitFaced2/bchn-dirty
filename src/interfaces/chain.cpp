@@ -7,10 +7,16 @@
 
 #include <chain.h>
 #include <chainparams.h>
+#include <coins.h>
+#include <config.h>
+#include <dsproof/dsproof.h>
+#include <net.h>
 #include <node/blockstorage.h>
 #include <primitives/block.h>
 #include <primitives/blockhash.h>
+#include <protocol.h>
 #include <sync.h>
+#include <txmempool.h>
 #include <util/system.h>
 #include <validation.h>
 
@@ -19,6 +25,42 @@
 
 namespace interfaces {
 namespace {
+
+    //! The validation code of this program.
+    class BchnSource : public ChainSource {
+        bool readBlock(const CBlockIndex &index, CBlock &block) override {
+            return ReadBlockFromDisk(block, &index, Params().GetConsensus());
+        }
+        void findCoins(std::map<COutPoint, Coin> &coins) override {
+            LOCK2(cs_main, g_mempool.cs);
+            const CCoinsViewMemPool view(pcoinsTip.get(), g_mempool);
+            for (auto &[outpoint, coin] : coins) {
+                if (!view.GetCoin(outpoint, coin)) {
+                    coin.Clear();
+                }
+            }
+        }
+        bool submitTransaction(const CTransactionRef &tx, Amount absurd_fee, CValidationState &state) override {
+            LockAnnotation lock(::cs_main);
+            return AcceptToMemoryPool(GetConfig(), g_mempool, state, tx, nullptr /* pfMissingInputs */,
+                                      false /* bypass_limits */, absurd_fee);
+        }
+        bool relayTransaction(const TxId &txid) override {
+            if (!g_connman) {
+                return false;
+            }
+            const CInv inv(MSG_TX, txid);
+            g_connman->ForEachNode([&inv](const NodeRef &pnode) { pnode->PushInventory(inv); });
+            return true;
+        }
+        bool p2pEnabled() override { return g_connman != nullptr; }
+        std::optional<DoubleSpendProof> getDoubleSpendProof(const TxId &txid) override {
+            return g_mempool.getDoubleSpendProof(txid);
+        }
+        // Every listener is told about every block, before the chain has it.
+        void needBlocks(int64_t) override {}
+        void waitForNode() override {}
+    };
 
     class LockImpl : public Chain::Lock {
         std::optional<int> getHeight() override {
@@ -140,6 +182,7 @@ namespace {
 
     class ChainImpl : public Chain {
     public:
+        explicit ChainImpl(ChainSource &source) : m_source(source) {}
         std::unique_ptr<Chain::Lock> lock(bool try_lock) override {
             auto result = std::make_unique<LockingStateImpl>(
                 ::cs_main, "cs_main", __FILE__, __LINE__, try_lock);
@@ -167,8 +210,7 @@ namespace {
                     *time_max = index->GetBlockTimeMax();
                 }
             }
-            if (block &&
-                !ReadBlockFromDisk(*block, index, Params().GetConsensus())) {
+            if (block && !m_source.readBlock(*index, *block)) {
                 block->SetNull();
             }
             return true;
@@ -178,12 +220,21 @@ namespace {
             return GuessVerificationProgress(Params().TxData(),
                                              LookupBlockIndex(block_hash));
         }
+        ChainSource &source() override { return m_source; }
+
+    private:
+        ChainSource &m_source;
     };
 
 } // namespace
 
 std::unique_ptr<Chain> MakeChain() {
-    return std::make_unique<ChainImpl>();
+    static BchnSource source;
+    return MakeChain(source);
+}
+
+std::unique_ptr<Chain> MakeChain(ChainSource &source) {
+    return std::make_unique<ChainImpl>(source);
 }
 
 } // namespace interfaces

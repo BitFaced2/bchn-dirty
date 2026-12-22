@@ -5,7 +5,10 @@
 
 #pragma once
 
+#include <amount.h>
+
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -13,11 +16,56 @@
 
 struct BlockHash;
 class CBlock;
+class CBlockIndex;
 struct CBlockLocator;
 class CChainParams;
 class CScheduler;
+class CTransaction;
+class CValidationState;
+class Coin;
+class COutPoint;
+class DoubleSpendProof;
+struct TxId;
+using CTransactionRef = std::shared_ptr<const CTransaction>;
 
 namespace interfaces {
+
+//! What wallets need from the node that runs, beyond the headers of the chain:
+//! those are in the block index of this program with every node.
+class ChainSource {
+public:
+    virtual ~ChainSource() {}
+
+    //! Read a block of the block index. Returns false when its data is gone.
+    virtual bool readBlock(const CBlockIndex &index, CBlock &block) = 0;
+
+    //! Look up the outputs named by the keys, in the chain and in the mempool.
+    //! A coin that is not found is left spent.
+    virtual void findCoins(std::map<COutPoint, Coin> &coins) = 0;
+
+    //! Offer a transaction to the mempool. Called with the chain locked.
+    //! Returns true when the mempool has it, also when it had it before.
+    virtual bool submitTransaction(const CTransactionRef &tx, Amount absurd_fee, CValidationState &state) = 0;
+
+    //! Tell every peer again about a transaction of the mempool. Returns false
+    //! without peer-to-peer connections.
+    virtual bool relayTransaction(const TxId &txid) = 0;
+
+    //! Whether the node has peer-to-peer connections.
+    virtual bool p2pEnabled() = 0;
+
+    //! The proof that a transaction of the mempool is double spent, if any.
+    virtual std::optional<DoubleSpendProof> getDoubleSpendProof(const TxId &txid) = 0;
+
+    //! A wallet has keys since this time and must be told about every block
+    //! from then on. Call it with the chain locked, before the wallet starts
+    //! to listen.
+    virtual void needBlocks(int64_t since) = 0;
+
+    //! Wait until the chain of this program is the one the node has now.
+    //! Called with nothing locked.
+    virtual void waitForNode() = 0;
+};
 
 //! Interface for giving wallet processes access to blockchain state.
 class Chain {
@@ -124,6 +172,9 @@ public:
     //! Estimate fraction of total transactions verified if blocks up to
     //! the specified block hash are verified.
     virtual double guessVerificationProgress(const BlockHash &block_hash) = 0;
+
+    //! The node behind this chain.
+    virtual ChainSource &source() = 0;
 };
 
 //! Interface to let node manage chain clients (wallets, or maybe tools for
@@ -153,6 +204,10 @@ public:
 
 //! Return implementation of Chain interface.
 std::unique_ptr<Chain> MakeChain();
+
+//! The same for a node that keeps its blocks and its mempool itself. The source
+//! must outlive the chain.
+std::unique_ptr<Chain> MakeChain(ChainSource &source);
 
 //! Return implementation of ChainClient interface for a wallet client. This
 //! function will be undefined in builds where ENABLE_WALLET is false.
