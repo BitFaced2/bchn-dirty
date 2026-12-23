@@ -67,16 +67,16 @@ struct PinnedArchive {
 };
 
 constexpr PinnedArchive PINNED_ARCHIVES[] = {
-    {"linux-x86_64.tar.gz", 83313682,
-     "912c17d41c84e82e042c68a518d3948308c75a9b1f301ca9d2f50d5c76dc6f78"},
-    {"linux-arm64.tar.gz", 51228127,
-     "097550c158c5648c48bab6f1e429c3e8faf7d03807d79677bca7e4d0b407ddc2"},
-    {"macos-arm64.tar.gz", 34090230,
-     "ed1cd4ef9fa8c1b02ec4da9938dc47118a23185e28022e317c5960c2b9329ec9"},
-    {"windows-x86_64.zip", 81849236,
-     "396f6b8efece881e79e76b97d6b6540335902d4b0f6aed4c529abb4c816e271e"},
-    {"windows-arm64.zip", 45853561,
-     "374ccd6d95d2a80b834e8a3e4c8d27d8729655823c0401b44d6e50d0f827ba45"},
+    {"linux-x86_64.tar.gz", 87278103,
+     "91ec5c451b65c092ecddfa2710c41d7e02930f18af7702db94143b30755431f6"},
+    {"linux-arm64.tar.gz", 51528023,
+     "a4f1fd0e5bce54d5a4ba27dc28023560b9ca5d8dd0937dbba359e09093e1497b"},
+    {"macos-arm64.tar.gz", 34389553,
+     "84d8c9c35ca8edd75aa0c0c708cd7daeef43450b5d69afe3b8d151629dba3573"},
+    {"windows-x86_64.zip", 85869760,
+     "2e4fdc41eec2dab85acefa75dfc449b52396baa52fa03784903a7bac7ed34846"},
+    {"windows-arm64.zip", 46176010,
+     "eb9062116ad2f7e607e56340459a30aa4ad36e56d5fd8f4faf3825483d0b275f"},
 };
 
 // The end of this platform's archive name in a Pickaxe release, such as
