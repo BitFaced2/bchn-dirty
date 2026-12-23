@@ -35,8 +35,6 @@ BCHN Dirty ${TAG}, built by the Release workflow from ${GITHUB_SHA}.
 
 There is no macOS app in this release: the Knuth library does not compile with the Apple Clang 21 on the macOS 26 runner yet.
 
-MINE needs dirty-9 because Pickaxe 0.0.9 was rebuilt with new sizes and hashes; earlier releases refuse the new files.
-
 There are two nodes to choose from, Bitcoin Cash Node and Knuth, with the same wallet, screens, JSON-RPC server and mining. The program asks before the first start, and Options changes the choice. Options also turns on what Knuth serves to other programs: an Electrum server for wallets on the same computer, compact filters for light wallets and Stratum V2 templates.
 
 Knuth is in the Linux archive. It needs Linux with glibc 2.38 or newer (Ubuntu 24.04, Debian 13) and a processor with AVX2. On Windows, and where Knuth is not included, the program runs with BCHN only and says why. It is Knuth 1.11 with changes that are proposed to it and not released yet, some of them not reviewed by the Knuth developers. contrib/knuth/README.md in the source says which. Keep a backup of your wallet.
