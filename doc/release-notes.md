@@ -105,6 +105,8 @@ mainnet.
   - This is Knuth 1.11 with changes that are proposed to it and not released yet, some of them not reviewed by the Knuth
     developers. [contrib/knuth](/contrib/knuth/README.md) says which, and how the library is built.
 - MINE no longer ends the program when the node answers an RPC call with an error.
+- Pickaxe 0.0.9 was rebuilt under the same tag with new sizes and SHA-256 values. MINE needs dirty-9
+  (v29.0.0-dirty-9) because earlier releases refuse the rebuilt files.
 
 ## BCHN Dirty: credits and third-party licenses
 
